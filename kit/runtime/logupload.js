@@ -28,6 +28,8 @@
  *                           lines, as the app's own (<dir>/<name>/<YYYY-MM>/<first line's time>.log)
  *   { name, dir, match }    the files in dir whose names match (a RegExp source): each new one sent once, whole, as it
  *                           is (<dir>/<name>/<its name>; a .log or .txt with a VIN masked), MAX_FILE at most
+ * A file's path may hold `*` for a whole folder name (3.1.7: another app's data folder, named after its user id): the
+ * newest file that matches.
  * One that cannot be read (not there, no permission) is passed over: the reason logged once.
  */
 const fs = require('fs');
@@ -70,6 +72,21 @@ function fit(lines, max) {
     let n = 0, i = lines.length;
     while (i > 0 && n + Buffer.byteLength(lines[i - 1]) + 1 <= max) n += Buffer.byteLength(lines[--i]) + 1;
     return lines.slice(i);
+}
+
+/** A path with `*` for whole folder or file names: the newest existing file that matches (or the path itself). */
+function expand(p) {
+    if (p.indexOf('*') < 0) return p;
+    let found = [''];
+    p.split('/').forEach((seg, i) => {
+        if (i === 0) return;
+        if (seg.indexOf('*') < 0) { found = found.map((f) => f + '/' + seg); return; }
+        const re = new RegExp('^' + seg.split('*').map((x) => x.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('[^/]*') + '$');
+        found = [].concat.apply([], found.map((f) => { try { return fs.readdirSync(f || '/').filter((n) => re.test(n)).map((n) => f + '/' + n); } catch (e) { return []; } }));
+    });
+    const mt = (f) => { try { return fs.statSync(f).mtime.getTime(); } catch (e) { return -1; } };
+    found = found.filter((f) => mt(f) >= 0).sort((a, b) => mt(b) - mt(a));
+    return found.length ? found[0] : p;
 }
 
 function mask(text) { return text.replace(/\b[A-HJ-NPR-Z0-9]{17}\b/g, '<VIN>'); }
@@ -149,8 +166,9 @@ class LogUpload {
         this.also.forEach((a) => {
             try {
                 if (a.file) {
-                    fs.accessSync(a.file, fs.constants.R_OK);
-                    const lines = fit(newLines(a.file, this.alsoSent[a.name] || '', ANY_TS), MAX_BYTES);
+                    const file = expand(a.file);
+                    fs.accessSync(file, fs.constants.R_OK);
+                    const lines = fit(newLines(file, this.alsoSent[a.name] || '', ANY_TS), MAX_BYTES);
                     if (!lines.length) return;
                     const first = ANY_TS.exec(lines[0]), last = ANY_TS.exec(lines.filter((l) => ANY_TS.test(l)).pop() || '');
                     const t0 = (first ? first[1] : new Date().toISOString()).replace(' ', 'T').replace(/\.\d+Z?$/, '').replace(/:/g, '-');
@@ -288,4 +306,4 @@ class LogUpload {
     }
 }
 
-module.exports = { LogUpload, newLines, fit, mask, lookupVia, request, ANY_TS };
+module.exports = { LogUpload, newLines, fit, mask, lookupVia, request, ANY_TS, expand };

@@ -1349,6 +1349,28 @@ checks.push(
         assert.strictEqual(await up2.send('t'), 'sent');
         assert(/woc-logs-20261128T120000Z-\d{6}\.tar\.gz$/.test(puts[puts.length - 1].f), puts[puts.length - 1].f);
     }],
+    ['3.1.7 log upload: another app\'s log in its data folder, named by its user id: a path with * finds it', async () => {
+        const { LogUpload, expand } = require(path.join(KIT, 'logupload'));
+        const data = tmp('star'), oap = path.join(data, 'oap'), logged = [];
+        const log = { info: (m) => logged.push(m), warn: (m) => logged.push('WARN ' + m), error: (m) => logged.push(m) };
+        fs.mkdirSync(oap);
+        ['oap_100', 'oap_200', 'oap_300'].forEach((n) => { fs.mkdirSync(path.join(oap, n)); fs.mkdirSync(path.join(oap, n, 'data')); });
+        const app = path.join(oap, 'oap_200', 'data', 'maps-on-cluster.log');
+        fs.writeFileSync(app, '2026-11-28T18:00:00.000Z INFO route: CarPlay guides a route\n');
+        assert.strictEqual(expand(path.join(oap, '*', 'data', 'maps-on-cluster.log')), app);
+        assert.strictEqual(expand(path.join(oap, 'oap_*', 'data', 'none.log')), path.join(oap, 'oap_*', 'data', 'none.log'), 'none: the path as it is');
+        fs.writeFileSync(path.join(data, 'cockpit_combo.log'), '');
+        fs.writeFileSync(path.join(data, 'upload.json'), JSON.stringify({ repo: 'me/cockpit-logs', token: 't' }));
+        const lease = path.join(data, 'lease.json');
+        fs.writeFileSync(lease, JSON.stringify({ dns: ['1.1.1.1'] }));
+        const puts = [];
+        const up = new LogUpload({ file: path.join(data, 'cockpit_combo.log'), dataDir: data, app: 'cockpit_combo', version: '3.1.7', log, enabled: () => true, leases: [lease],
+            put: (cfg, f, body) => { puts.push({ f, body }); return Promise.resolve({ status: 201, text: '' }); },
+            also: [{ name: 'maps-on-cluster-app', file: path.join(oap, '*', 'data', 'maps-on-cluster.log') }] });
+        assert.strictEqual(await up.send('t'), 'sent');
+        assert.deepStrictEqual(puts.map((p) => p.f), ['logs/maps-on-cluster-app/2026-11/2026-11-28T18-00-00.log']);
+        assert(/guides a route/.test(Buffer.from(puts[0].body.content, 'base64').toString()));
+    }],
     ['2.9.7 the Store\'s renderer (mgu-render) before the community socket: an older renderer beside it never gets the app', async () => {
         const env = Object.assign({}, process.env); delete env.MGU_RENDERD_SOCKET;
         const r = require('child_process').spawnSync(process.execPath, ['-e', 'console.log(JSON.stringify(require(process.argv[1]).SOCKETS))', path.join(KIT, 'renderd.js')], { env, encoding: 'utf8' });
