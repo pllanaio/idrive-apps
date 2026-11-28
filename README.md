@@ -15,7 +15,7 @@ of several. It is this repository's only app: a fork of
 runtime, build tools) it is built with. The source repo's own guide (how the head unit works, building, writing your own
 app) is in [KIT.md](KIT.md).
 
-**Version 3.1.5.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
+**Version 3.1.6.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
 with the MGU should work for the values they send. The seats are tested on a G26's front seats only.
 
 > **Cockpit moves the front seats with their own motors.** It does this only while the car stands still, and stops at
@@ -343,6 +343,18 @@ internet left behind), and at **Send now**. Each upload is a new file,
 `logs/cockpit_combo/<month>/<time of its first line>-<version>.log`, holding the lines since the last one, with a VIN
 masked. Tokens are never written to the log or shown. An upload GitHub took while its answer got lost on a weak
 connection is sent once more under a name with the time added, not refused for good (2.9.5).
+
+**Maps on cluster's logs too (3.1.6).** If Maps on cluster is installed, the same uploads carry its logs, each in a
+folder of its own beside Cockpit's:
+
+- `logs/waze-on-cluster/<month>/<time of its first line>.log`: the new lines of its map service's log
+  (`/var/opt/waze-on-cluster/log/waze-on-cluster.log`), a VIN masked;
+- `logs/waze-on-cluster-journal/journal-….log`: each journal file it keeps after a failure or a shutdown, once;
+- `logs/waze-on-cluster-saved/woc-logs-….tar.gz`: each archive its Logs page saved (**Save logs**), once, as it is
+  (Maps on cluster scrubs it first). 4 MB at most.
+
+One Cockpit can't read (not installed, or no permission) is skipped, and the reason is written once in Cockpit's log.
+With Upload logs off, none of it leaves the car: it is the same switch.
 
 The head unit's apps reach the internet only through the MGU Store's **mgu-uplink** (a USB modem, a phone tethered
 by USB, or Wi-Fi); the car's own connection isn't open to apps. Without it the row says *No internet* and the lines

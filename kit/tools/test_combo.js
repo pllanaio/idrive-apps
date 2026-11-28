@@ -1299,11 +1299,55 @@ checks.push(
             assert(/last sent 2026-11-28 00:30/.test(ul.status()), ul.status());
         }
         // a kit feature: app.json "logUpload" -> build.py adds the setting (off) and the Store's internet (mgu-uplink)
-        assert.strictEqual(SPEC.logUpload, true);
+        assert(SPEC.logUpload && Array.isArray(SPEC.logUpload.also), '3.1.6: an object with the other logs sent along');
         const py = require('child_process').spawnSync('python3', ['-c', 'import json,sys; sys.path.insert(0, sys.argv[1]); import build; '
             + 's = build.kit_features(json.load(open(sys.argv[2]))); u = [x for x in s["settings"] if x["key"] == "uploadLogs"]; '
             + 'print(json.dumps([s.get("internet"), len(u), u[0]["default"], u[0]["group"]]))', path.join(ROOT, 'kit', 'tools'), path.join(APP, 'app.json')], { encoding: 'utf8' });
         assert.deepStrictEqual(JSON.parse(py.stdout), [true, 1, false, 'Log upload'], py.stderr);
+    }],
+    ['3.1.6 log upload: other logs sent along (Maps on cluster\'s): a C log\'s new lines, each new archive once, one it cannot read passed over', async () => {
+        const { LogUpload } = require(path.join(KIT, 'logupload'));
+        const data = tmp('also'), file = path.join(data, 'cockpit_combo.log'), woc = path.join(data, 'woc.log'), saved = path.join(data, 'saved'), logged = [];
+        const log = { info: (m) => logged.push(m), warn: (m) => logged.push('WARN ' + m), error: (m) => logged.push(m) };
+        fs.mkdirSync(saved);
+        fs.writeFileSync(file, '2026-11-28T10:00:00.000Z INFO own\n');
+        fs.writeFileSync(woc, '2026-11-28 10:00:01.000 I route: map shown WBA12345678901234\n2026-11-28 10:00:02.000 I status {}\n');
+        fs.writeFileSync(path.join(saved, 'woc-logs-20261128T100000Z.tar.gz'), Buffer.from([0x1f, 0x8b, 0, 1, 2]));
+        fs.writeFileSync(path.join(saved, 'other.txt'), 'not matched');
+        fs.writeFileSync(path.join(data, 'upload.json'), JSON.stringify({ repo: 'me/cockpit-logs', token: 't' }));
+        const lease = path.join(data, 'lease.json');
+        fs.writeFileSync(lease, JSON.stringify({ dns: ['1.1.1.1'] }));
+        const puts = [];
+        const fake = (cfg, f, body) => { puts.push({ f, body }); return Promise.resolve({ status: 201, text: '{}' }); };
+        const also = [{ name: 'waze-on-cluster', file: woc }, { name: 'waze-on-cluster-saved', dir: saved, match: '^woc-logs-.*\\.tar\\.gz$' },
+            { name: 'missing', file: path.join(data, 'nope.log') }, { name: '../bad', file: woc }];
+        const mk = () => new LogUpload({ file, dataDir: data, app: 'cockpit_combo', version: '3.1.6', log, enabled: () => true, put: fake, leases: [lease], also });
+        const up = mk();
+        assert.strictEqual(up.also.length, 3, 'a name that is not a plain one left out');
+        assert.strictEqual(await up.send('t'), 'sent');
+        assert.deepStrictEqual(puts.map((p) => p.f), ['logs/cockpit_combo/2026-11/2026-11-28T10-00-00-3.1.6.log',
+            'logs/waze-on-cluster/2026-11/2026-11-28T10-00-01.log', 'logs/waze-on-cluster-saved/woc-logs-20261128T100000Z.tar.gz']);
+        const t = Buffer.from(puts[1].body.content, 'base64').toString();
+        assert(/route: map shown <VIN>/.test(t) && /status/.test(t), t);
+        assert.deepStrictEqual([...Buffer.from(puts[2].body.content, 'base64')], [0x1f, 0x8b, 0, 1, 2], 'the archive as it is');
+        assert.strictEqual(logged.filter((m) => /missing not read: ENOENT/.test(m)).length, 1, logged.join(' | '));
+        assert.strictEqual(await up.send('t'), 'nothing', 'nothing new');
+        assert.strictEqual(logged.filter((m) => /missing not read/.test(m)).length, 1, 'the reason logged once');
+        // after a restart: only what is new
+        fs.appendFileSync(woc, '2026-11-28 10:05:00.000 I later\n');
+        fs.writeFileSync(path.join(saved, 'woc-logs-20261128T110000Z.tar.gz'), 'x');
+        const before = puts.length;
+        assert.strictEqual(await mk().send('t'), 'sent');
+        assert.deepStrictEqual(puts.slice(before).map((p) => p.f), ['logs/waze-on-cluster/2026-11/2026-11-28T10-05-00.log',
+            'logs/waze-on-cluster-saved/woc-logs-20261128T110000Z.tar.gz']);
+        assert.strictEqual(Buffer.from(puts[before].body.content, 'base64').toString(), '2026-11-28 10:05:00.000 I later\n');
+        // a name taken already: once more under a name of its own, the extension kept
+        fs.writeFileSync(path.join(saved, 'woc-logs-20261128T120000Z.tar.gz'), 'y');
+        let n = 0;
+        const up2 = new LogUpload({ file, dataDir: data, app: 'cockpit_combo', version: '3.1.6', log, enabled: () => true, leases: [lease], also,
+            put: (cfg, f) => { puts.push({ f }); return Promise.resolve({ status: n++ ? 201 : 422, text: '' }); } });
+        assert.strictEqual(await up2.send('t'), 'sent');
+        assert(/woc-logs-20261128T120000Z-\d{6}\.tar\.gz$/.test(puts[puts.length - 1].f), puts[puts.length - 1].f);
     }],
     ['2.9.7 the Store\'s renderer (mgu-render) before the community socket: an older renderer beside it never gets the app', async () => {
         const env = Object.assign({}, process.env); delete env.MGU_RENDERD_SOCKET;

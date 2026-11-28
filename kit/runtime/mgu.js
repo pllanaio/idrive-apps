@@ -568,10 +568,12 @@ const KIT_GITHUB_APP = 'Iv23liOCFI47ZLv3b5mN';
 function logUpload(settings, log) {
     if (!settings.schema.some((s) => s.key === 'uploadLogs')) return null;
     const { LogUpload } = require('./logupload');          // (only an app with the feature loads it)
-    const up = new LogUpload({ file: LOG_FILE, dataDir: DATA_DIR, app: SPEC.id, version: SPEC.version, log, enabled: () => !!settings.get('uploadLogs') });
+    // app.json "logUpload": { "also": [...] }: other logs on the unit sent with the app's own (logupload.js)
+    const lu = SPEC.logUpload, also = (lu && typeof lu === 'object' && lu.also) || [];
+    const up = new LogUpload({ file: LOG_FILE, dataDir: DATA_DIR, app: SPEC.id, version: SPEC.version, log, also, enabled: () => !!settings.get('uploadLogs') });
     // the sign-in from a phone (ghauth.js): with a GitHub App's client id, app.json "logUpload": { "clientId": ... }, or
     // the kit's own (KIT_GITHUB_APP). Without one: upload.json only.
-    const lu = SPEC.logUpload, clientId = (lu && typeof lu === 'object' && lu.clientId) || KIT_GITHUB_APP;
+    const clientId = (lu && typeof lu === 'object' && lu.clientId) || KIT_GITHUB_APP;
     let auth = null;
     if (clientId) {
         const { GitHubAuth } = require('./ghauth');
