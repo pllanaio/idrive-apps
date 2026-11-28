@@ -15,7 +15,7 @@ of several. It is this repository's only app: a fork of
 runtime, build tools) it is built with. The source repo's own guide (how the head unit works, building, writing your own
 app) is in [KIT.md](KIT.md).
 
-**Version 3.1.6.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
+**Version 3.1.7.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
 with the MGU should work for the values they send. The seats are tested on a G26's front seats only.
 
 > **Cockpit moves the front seats with their own motors.** It does this only while the car stands still, and stops at
@@ -349,6 +349,9 @@ folder of its own beside Cockpit's:
 
 - `logs/waze-on-cluster/<month>/<time of its first line>.log`: the new lines of its map service's log
   (`/var/opt/waze-on-cluster/log/waze-on-cluster.log`), a VIN masked;
+- `logs/maps-on-cluster-app/<month>/<time of its first line>.log` (3.1.7): the new lines of the app's own log,
+  `maps-on-cluster.log` in its data folder (`/var/opt/public/oap/<its user>/data/`; also read from `/tmp`, as
+  `maps-on-cluster-app-tmp`), for a Maps on cluster build that writes one;
 - `logs/waze-on-cluster-journal/journal-….log`: each journal file it keeps after a failure or a shutdown, once;
 - `logs/waze-on-cluster-saved/woc-logs-….tar.gz`: each archive its Logs page saved (**Save logs**), once, as it is
   (Maps on cluster scrubs it first). 4 MB at most.
