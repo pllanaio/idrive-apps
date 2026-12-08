@@ -77,6 +77,33 @@ const ok = (c, m) => { checks++; assert.ok(c, m); };
     age('offSince');
     ok(await sent() === 0, 'sleep delay (as a struct): not sent');
 
+    // a request a person asked for just now (Cockpit's seat moves and their reads: a door opening, a press) is sent
+    // whatever the guard says: the head unit off with someone sitting in the car (WOHNEN) is what it can't see
+    {
+        const n = sig.calls;
+        const r = await d.physical(0x6D, 0x22, [0xD7, 0x02], 5, null, { person: true });
+        ok(d.parked() && sig.calls - n === 1 && r === null, 'person: sent while the guard holds the rest');
+        const m = sig.calls;
+        await d.physical(0x6D, 0x22, [0xD7, 0x02], 5);
+        ok(sig.calls === m, 'the same request without person: held');
+    }
+
+    // a request turned away busy just before the guard starts is not sent again after it (each retry asks the guard)
+    {
+        const b = fakeSignals();
+        let tries = 0;
+        b.call = async () => { b.calls++; tries++; if (tries === 1) dB.offSince = Date.now() - 61000; return 'APP_REQUEST_TEMPORARILY_NOT_ACCEPTED'; };
+        const dB = await new Diag(b, log).init();
+        dB.busyMs = 5;
+        b.power('COMMUNICATION_MODE_USER_OFF'); dB.offSince = 0;      // the head unit going off, the grace not over yet
+        const r = await dB.physical(0x12, 0x22, [0xF4, 0x0C], 5);
+        ok(tries === 1 && r === null, 'busy, then the guard starts: no retry sent, no reply');
+        tries = 0; dB.offSince = 0; b.power('FULL_ON_USER_ON');
+        b.call = async () => { b.calls++; tries++; if (tries === 1) dB.offSince = Date.now() - 61000; return 'APP_REQUEST_TEMPORARILY_NOT_ACCEPTED'; };
+        const f = await dB.functional(0x22, [0xF1, 0x50], { idleMs: 5, maxMs: 50 });
+        ok(tries === 1 && f.size === 0, 'functional: the same');
+    }
+
     // the values
     ok(C.powerOn('ENTERTAINMENT_MODE_USER_ON') === true && C.powerOn(99) === true && C.powerOn('GOODBYE_SCREEN') === true, 'power: on modes');
     ok(['SLEEP_MODE_ALL_OFF', 'POWERDOWN_MODE_USER_OFF', 'FLASH_MODE_USER_OFF', 'FETRAWE_USER_OFF', 50].every((x) => C.powerOn(x) === false), 'power: off modes');

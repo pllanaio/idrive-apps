@@ -280,7 +280,7 @@ Cockpit starts with the car (the ambient light needs it running) and shows up in
 - **Reads only while the tab that needs them is on screen,** and none once the car is locked and left, so a parked car
   can sleep. From 3.2.0 the diagnostic link itself also sends nothing once the car has been locked and left, or the
   head unit off with the ignition off, for a minute (the ambient light is given back first). That covers every part
-  of Cockpit, so the body module and gateway aren't kept awake. The ignition on or the engine running lifts it at once. A tab switched off in Settings > Tabs reads nothing at all (Seats off: no door moves a seat either).
+  of Cockpit except a seat move someone just started (a door opening, a press) and that move's own reads, so the body module and gateway aren't kept awake. The ignition on or the engine running lifts it at once. A tab switched off in Settings > Tabs reads nothing at all (Seats off: no door moves a seat either).
 - **Nothing leaves the car** unless you switch Settings > Log upload on and give it a repository (below). The package
   asks for the MGU Store's internet (`mguInternet`) only for that.
 - **The ambient light is the one thing written:** through the body module, as BMW's own menu does. *Original colour*

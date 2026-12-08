@@ -20,10 +20,15 @@
  * doesn't stop anything); neither said (an older unit, a car that sends neither): as before too. physical() answers null (no reply), functional() no replies. Requests to a car
  * going to sleep keep it awake (the body module's sleep errors, the standby current over its limit), so this holds
  * for every app, whatever its own checks; the grace lets an app hand back what it holds (lights) as the car parks.
+ * The guard is asked again before each busy retry, so a request turned away just before it starts isn't sent after.
+ * opts.person (physical() and send()): a request someone in or at the car asked for just now (Cockpit's seat moves
+ * and their position reads, started by a door opening or a press): sent whatever the guard says, since a person
+ * there is what the guard can't see (the head unit off with someone sitting in the car, WOHNEN).
  */
 const EventEmitter = require('events');
 const { watchCondition, isParked, watchPower } = require('./condition');
 const PARKED_GRACE_MS = 60000;
+const HELD = 'HELD_FOR_SLEEP';    // send()'s verdict for a request the sleep guard kept back
 
 const IFACE = 'com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu';
 const INSTANCE = 'SystemFunctionsInternalTasuInst1';
@@ -125,6 +130,8 @@ class Diag extends EventEmitter {
         const maxRetries = opts && opts.maxRetries != null ? opts.maxRetries : 4;
         const callTimeoutMs = opts && opts.callTimeoutMs || 8000;
         const retryBaseMs = opts && opts.retryBaseMs || this.busyMs;
+        const person = !!(opts && opts.person);
+        if (!person && this.parked() && this._held()) return HELD;
         if (!this.quiet) this.log.info('UDS -> ' + hex(target) + ': ' + hex(sid) + ' ' + d.map((x) => hex(x)).join(' '));
         for (let attempt = 0; ; attempt++) {
             const r = await this.signals.call(this.p, 'sendTasuRequest', {
@@ -137,6 +144,8 @@ class Diag extends EventEmitter {
             this.busy++;
             if (this.busyLog) this.log.info('transport busy (' + verdict + '), retrying');
             await new Promise((res) => setTimeout(res, retryBaseMs * (attempt + 1)));
+            // (the guard may have started while it waited: a retry is a new send)
+            if (!person && this.parked() && this._held()) return HELD;
         }
     }
 
@@ -172,7 +181,9 @@ class Diag extends EventEmitter {
             onErr = (e) => this.log.warn('TASU error during scan: ' + e);
             this.on('frame', onFrame); this.on('tasError', onErr);
         });
-        try { this._check(await this.send(ALL, sid, data)); } catch (e) { finish(); throw e; }
+        let verdict;
+        try { verdict = await this.send(ALL, sid, data); if (verdict !== HELD) this._check(verdict); } catch (e) { finish(); throw e; }
+        if (verdict === HELD) { finish(); return done; }
         // timers from when the transport took the request (send() may have waited for it)
         if (!idle) kick(idleMs + 2000);          // first replies can take a moment
         hard = setTimeout(finish, maxMs);
@@ -185,7 +196,7 @@ class Diag extends EventEmitter {
      * talking to the same ECU at the same time.
      */
     async physical(target, sid, data, timeoutMs, accept, opts) {
-        if (this.parked() && this._held()) return null;
+        if (!(opts && opts.person) && this.parked() && this._held()) return null;
         let t, hardTimer, onFrame, finish, done = false;
         const got = new Promise((resolve) => {
             finish = (v) => {
@@ -209,7 +220,9 @@ class Diag extends EventEmitter {
             this.on('frame', onFrame);
             if (opts && opts.hardTimeoutMs) hardTimer = setTimeout(() => finish(null), opts.hardTimeoutMs);
         });
-        try { this._check(await this.send(target, sid, data, opts)); } catch (e) { finish(null); throw e; }
+        let verdict;
+        try { verdict = await this.send(target, sid, data, opts); if (verdict !== HELD) this._check(verdict); } catch (e) { finish(null); throw e; }
+        if (verdict === HELD) { finish(null); return got; }
         if (!done && !t) t = setTimeout(() => finish(null), timeoutMs || 4000); // from when the transport took it
         return got;
     }

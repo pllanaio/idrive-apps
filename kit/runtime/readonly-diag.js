@@ -122,7 +122,7 @@ class ReadOnlyDiag {
         try { check(target, sid, d, false); } catch (e) { return this.blocked(e); }
         if (this.silent(target)) return Promise.resolve(null);
         let waits;
-        if (opts) ['retryBaseMs', 'pendingTimeoutMs', 'callTimeoutMs', 'maxRetries'].forEach((k) => { if (opts[k] != null) (waits = waits || {})[k] = opts[k]; });
+        if (opts) ['retryBaseMs', 'pendingTimeoutMs', 'callTimeoutMs', 'maxRetries', 'person'].forEach((k) => { if (opts[k] != null) (waits = waits || {})[k] = opts[k]; });
         return this.queue(async () => {
             this.stats.sent++;
             const t0 = Date.now();
@@ -212,7 +212,7 @@ function seatMotors(link) {
         const stop = action === 0;
         link.stats.sent++;
         return LINKS.get(link).physical(target, 0x2E, d, 800,
-            (u) => (u[0] === 0x6E && u[1] === 0xD7 && u[2] === 0x08) || (u[0] === 0x7F && u[1] === 0x2E), { maxRetries: stop ? 6 : 2, retryBaseMs: 40 })
+            (u) => (u[0] === 0x6E && u[1] === 0xD7 && u[2] === 0x08) || (u[0] === 0x7F && u[1] === 0x2E), { maxRetries: stop ? 6 : 2, retryBaseMs: 40, person: true })
             .then((uds) => { if (uds) link.stats.replies++; else link.stats.missed++; return uds || null; });
     };
 }
