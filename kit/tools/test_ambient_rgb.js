@@ -149,6 +149,75 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     await sleep(300);
     ok(to10.some((r) => r[0] === 0x2e), 'colours written to 0x10');
     g05.stop();
+    // #197 blind: a G21's body module answers the light reads "busy" for the whole drive but takes writes: one light per
+    // bus (NAD 0), any colour on all of them; not read again, "Look again" (force) reads
+    const busyCar = (o) => {
+        const c = { reads: 0, writes: [], readsWork: false };
+        c.diag = {
+            physical: async (t, sid, data) => {
+                if (t !== L.BDC) return null;
+                if (sid === 0x22 && data[0] === 0xf1) return [0x62, 0xf1, 0x86, 0x01];
+                if (sid === 0x22) { c.reads++; return c.readsWork ? reply(data, data[0] === 0xda ? [0x0f, 0x0c] : [0x15]) : (o && o.empty ? reply(data, []) : [0x7f, 0x22, 0x21]); }
+                c.writes.push(data.slice());
+                return o && o.noWrites ? null : [0x6e, data[0], data[1]];
+            },
+        };
+        return c;
+    };
+    const fastSleep = () => Promise.resolve();
+    const bc1 = busyCar(), saidB = [];
+    const blind = new Lights({ diag: bc1.diag, sleep: fastSleep, log: { info: (m) => saidB.push(m), warn: (m) => saidB.push(m) } });
+    let foundB = null; blind.on('found', (l) => { foundB = l; });
+    const gotB = await blind.find();
+    const blindKnown = foundB;
+    ok(blind.blind && gotB.length === 2 && gotB.every((l) => l.nad === 0 && l.blind) && foundB && foundB.length === 2, 'reads busy, writes taken: one light per bus (NAD 0)');
+    ok(bc1.writes.length === 2 && bc1.writes.every((w) => w[2] === 0 && w[3] === 0) && saidB.some((m) => /takes writes but not the light reads/.test(m)), 'the write test is a give-back (NAD 0 off), logged');
+    bc1.writes.length = 0;
+    blind.show(look('solid', { upper: { rgb: [0, 255, 0], bright: 80 } }));
+    await sleep(300);
+    ok(bc1.writes.some((w) => w[0] === 0xda && w[2] === 0 && w[3] === 1 && w[5] === 0 && w[6] === 254) && bc1.writes.some((w) => w[0] === 0xe3 && w[2] === 0 && w[3] === 1), 'a colour goes to every light of both buses (NAD 0)');
+    const readsB = bc1.reads;
+    await blind.find();
+    ok(bc1.reads === readsB, 'blind: not read again');
+    bc1.readsWork = true;
+    const full = await blind.find({ force: true });
+    ok(!blind.blind && full.length === 3 && full.every((l) => l.nad > 0), '"Look again" reads: the lights answering now replace the blind ones');
+    blind.stop();
+    // known blind lights at a start: used at once, not read
+    const bc2 = busyCar();
+    const known = new Lights({ diag: bc2.diag, log, known: blindKnown });
+    await known.find();
+    ok(known.blind && bc2.reads === 0 && known.lights.length === 2, 'blind lights from an earlier start: used, not read');
+    known.stop();
+    // writeFirst (reads failed before): the write test first, no read at all
+    const bc3 = busyCar();
+    const wf = new Lights({ diag: bc3.diag, log, writeFirst: true });
+    await wf.find();
+    ok(wf.blind && bc3.reads === 0, 'write first: blind without a single read');
+    wf.stop();
+    const bc4 = busyCar({ noWrites: true });
+    const wf2 = new Lights({ diag: bc4.diag, log, writeFirst: true });
+    const got4 = await wf2.find();
+    ok(!got4.length && bc4.reads === 0 && wf2.readFail && wf2.state === 'none', 'write first, writes not taken: no read either (the module asleep or hung)');
+    wf2.stop();
+    // a reply without lights (a car without them) is not what blind mode is for
+    const bc5 = busyCar({ empty: true });
+    const em = new Lights({ diag: bc5.diag, sleep: fastSleep, log });
+    await em.find();
+    ok(!em.blind && !em.readFail && bc5.writes.length === 0, 'a reply without lights: no write test, not counted');
+    em.stop();
+    // the write taken only at the BDC's gateway address (0x10): the lights written there
+    const bw = [];
+    const gwOnly = new Lights({ diag: { physical: async (t, sid, data) => {
+        if (sid === 0x22) return t === L.BDC ? [0x7f, 0x22, 0x21] : null;
+        if (t !== 0x10) return null;
+        bw.push(data.slice()); return [0x6e, data[0], data[1]];
+    } }, sleep: fastSleep, log });
+    await gwOnly.find();
+    gwOnly.show(look('solid', { upper: { rgb: [0, 0, 255], bright: 80 } }));
+    await sleep(300);
+    ok(gwOnly.blind && gwOnly.bdc === 0x10 && bw.some((w) => w[3] === 1), 'writes taken only at 0x10: blind there, the colour written to 0x10');
+    gwOnly.stop();
     // and one where no address answers with lights: the probe once, nothing moved
     const said4 = [];
     const none = new Lights({ diag: { physical: async () => null, functional: async () => new Map([[0x10, [0x62, 0xf1, 0x50, 0x0f, 0x25, 0xf0]]]) }, log: { info: (m) => said4.push(m), warn: (m) => said4.push(m) } });
@@ -278,7 +347,8 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     const shows = [];
     const fake = { scene: null, overs: {}, show(s) { this.scene = s; shows.push(s); }, carColour() { this.scene = null; shows.push(null); }, dim(f) { this.f = f; }, flash(rgb, ms) { this.flashed = [rgb, ms]; },
         overlay(k, test, at) { if (test) this.overs[k] = { test, at }; else delete this.overs[k]; },
-        carOwn(k, test) { if (test) this.owns = test; else delete this.owns; } };
+        // (owns: the doors' carOwn as before; ownsBy: every key's, the footwell's among them)
+        carOwn(k, test) { this.ownsBy = this.ownsBy || {}; if (test) this.ownsBy[k] = test; else delete this.ownsBy[k]; if (k === 'carDoor') { if (test) this.owns = test; else delete this.owns; } } };
     const amb = new EventEmitter(); amb._m = 'comfort'; amb.mode = () => amb._m;
     const c = new Control({ settings, lights: fake, ambient: amb, log, turnGraceMs: 0 });
     c.start();
@@ -435,6 +505,20 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
     ok(cmds.length === 1 && cmds[0][2] === 0x25 && fake.overs.doors && fake.overs.doors.test(pl(0x0c)), 'doorCar refused: our red blink instead');
     ok(!fake.owns, 'doorCar refused: the door\'s lights ours again');
     c.doors([]); values.doorCar = undefined; c.carDoorSetting(); delete fake.command;
+    // the footwell lights' white (upstream #275): the car's with a door open (footwellDoor, on by default), or always (footwellCar)
+    const fwOwn = () => fake.ownsBy && fake.ownsBy.footwell;
+    c.doors(['driver front']);
+    ok(fwOwn() && fwOwn()({ name: 'Footwell driver front' }) && fwOwn()({ name: 'Footwell passenger rear' }) && !fwOwn()({ name: 'Driver front door line' }),
+        'a door open: the footwell lights are the car\'s (its white entry light), the rest ours');
+    c.doors([]);
+    ok(!fwOwn(), 'the doors shut: the footwell lights ours again');
+    values.footwellDoor = false; c.doors(['driver front']);
+    ok(!fwOwn(), 'footwellDoor off: the footwell lights stay ours with a door open');
+    c.doors([]); values.footwellDoor = undefined;
+    values.footwellCar = true; c.signals();
+    ok(fwOwn() && fwOwn()({ name: 'Footwell driver rear' }), 'footwellCar: the footwell lights the car\'s all the time (the reading light too)');
+    values.footwellCar = undefined; c.signals();
+    ok(!fwOwn(), 'footwellCar off: ours again');
     delete fake.lights;
     values.turnGlow = undefined; values.doorRed = undefined; c.doors([]); c.turn(null);
     // a restart with Welcome on: the sweep, then the look
@@ -547,6 +631,53 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
         ok(!shortLeft || hw.some((w) => w.on === 1 && w.at - end < 5000), 'after a blink: no colour left on the blink\'s 5 s hold, or renewed before it runs out');
         lc.stop();
         await sleep(50);
+    }
+
+    // #264: upper and lower in two colours. Once they're on, a renewal (every 40 s) and the once-more after it never
+    // put one zone's colour on the other's lights (the bus-wide NAD 0 write did: the upper lights flashed the lower
+    // colour until their own writes came); a colour change still goes out with NAD 0 first
+    {
+        let clock = 2e6;
+        const BUS2 = [[0x0f, 0x0c], [0x15, 0x01, 0x05, 0x13]], shown = BUS2.map((b) => b.map(() => null)), log2 = [];
+        let lc = null, wrong = 0, nad0 = 0, after = false;
+        const want = (l) => { const w = lc.at(l); return w ? L.writeFrame(l.bus, l.nad, w.rgb, w.bright, 60).slice(5, 8).join() : null; };
+        const zdiag = { physical: async (t, sid, data) => {
+            await sleep(1);
+            if (t !== L.BDC) return null;
+            const bus = data[0] === 0xda ? 0 : 1;
+            if (sid === 0x22) {
+                const b = [0x62].concat(data);
+                for (let i = 0; i < 26; i++) b.push.apply(b, BUS2[bus][i] ? [BUS2[bus][i], 0, 0, 0, 100, 0, 0, 0, 0, 0] : [0xff, 0xff, 0xff, 0xff, 0x7f, 3, 7, 7, 7, 7]);
+                return b.concat([2]);
+            }
+            const nad = data[2], rgb = data.slice(5, 8).join();
+            if (nad === 0) shown[bus] = shown[bus].map(() => rgb); else shown[bus][nad - 1] = rgb;
+            if (after) {
+                if (nad === 0) nad0++;
+                lc.lights.forEach((l) => { if (shown[l.bus][l.nad - 1] !== null && shown[l.bus][l.nad - 1] !== want(l)) { wrong++; log2.push(l.name); } });
+            }
+            return [0x6e, data[0], data[1]];
+        } };
+        lc = new Lights({ diag: zdiag, log, now: () => clock, checkMs: 40 });
+        await lc.find();
+        const blueGreen = { kind: 'solid', upper: { rgb: [0, 0, 255], bright: 80 }, lower: { rgb: [0, 255, 0], bright: 80 } };
+        const w0 = lc.writes;
+        lc.show(blueGreen);
+        for (let i = 0; i < 20; i++) { await sleep(10); clock += 100; lc._kick(); }
+        ok(lc.writes > w0 && lc.lights.every((l) => shown[l.bus][l.nad - 1] === want(l)), 'two colours: every light shows its own');
+        after = true;
+        const w1 = lc.writes;
+        for (let i = 0; i < 40; i++) { clock += 5000; lc._kick(); await sleep(15); }      // 200 s: five renewals
+        ok(lc.writes > w1 + 4, 'renewed meanwhile (' + (lc.writes - w1) + ' writes)');
+        ok(wrong === 0 && nad0 === 0, 'renewals and once-mores: no light shows the other zone\'s colour, no bus-wide write (' + wrong + ' wrong: ' + log2.slice(0, 3).join(', ') + ')');
+        after = false; nad0 = 0;
+        const n0 = [];
+        const orig = zdiag.physical; zdiag.physical = async (t, sid, data) => { if (sid === 0x2e) n0.push(data[2]); return orig(t, sid, data); };
+        lc.show({ kind: 'solid', upper: { rgb: [255, 0, 0], bright: 80 }, lower: { rgb: [255, 255, 0], bright: 80 } });
+        for (let i = 0; i < 20; i++) { await sleep(10); clock += 100; lc._kick(); }
+        ok(n0.indexOf(0) >= 0 && lc.lights.every((l) => shown[l.bus][l.nad - 1] === want(l)), 'a new colour: still a bus-wide write (NAD 0) where most lights take it, then every light its own');
+        lc.stop();
+        await sleep(30);
     }
 
     // decorWith (#140): the decor lights with the upper colour (default) or the lower one, as BMW groups them

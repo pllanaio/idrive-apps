@@ -44,6 +44,7 @@ const halves = () => {
         return on;
     };
 };
+const isFootwell = (l) => !!l && /^Footwell /.test(l.name || '');
 const blink = (rgb) => { const lit = halves(); return (t) => (lit(t) ? { rgb, bright: 100 } : { rgb: [0, 0, 0], bright: 0 }); };
 const pulse = (rgb) => { const lit = halves(); return (t) => ({ rgb, bright: lit(t) ? 100 : PULSE_DIM }); };
 /* The turn glow as a dynamic indicator (Cockpit 3.1.1): a line's sections light one after another, front to back, SWEEP_STEP_MS
@@ -103,7 +104,7 @@ class Control {
         this._grace = o.turnGraceMs == null ? TURN_GRACE_MS : o.turnGraceMs; this._turnOff = null;
         this._mode = null; this._night = false; this._away = false; this._shown = null; this._flashAt = 0; this._poll = null;
         this._turn = null; this._doors = [];
-        this._carDoors = {}; this._carDoorTimer = null; this._carDoorNo = false; this._carOwn = '';
+        this._carDoors = {}; this._carDoorTimer = null; this._carDoorNo = false; this._carOwn = ''; this._fw = '';
     }
 
     look() { const l = this.settings.get('look'); return valid(l) ? copy(l) : copy(DEFAULT_LOOK); }
@@ -201,12 +202,29 @@ class Control {
             this.lights.overlay('turn', sides.length ? turnLightsOf(all, sides) : null, sweep(GLOW, sides.length));
         }
         this._carDoor();
+        this._footwell();
         // our red blink: the open doors the car's own warning doesn't show
         const doors = this.settings.get('doorRed') === true && !this._away ? this._doors.filter((d) => !this._carDoors[d]) : [];
         if (doors.join() !== this._red) {
             this._red = doors.join();
             this.lights.overlay('doors', doors.length ? linesOf(all, (l) => doors.indexOf(doorOf(l)) >= 0) : null, blink(RED));
         }
+    }
+
+    /**
+     * The footwell lights have a second, bright white LED the body module switches on for an open door or the reading
+     * light; our colour, written again every 40 s, covers it (upstream #275). Setting footwellDoor (on by default): with
+     * a door open the footwell lights are the car's, so its white shows, and ours again once the doors are shut. Setting
+     * footwellCar (off by default): the footwell lights stay the car's all the time (the white reading light too: no
+     * signal says it is on).
+     */
+    _footwell() {
+        const always = this.settings.get('footwellCar') === true;
+        const door = this.settings.get('footwellDoor') !== false && this._doors.length > 0;
+        const want = always ? 'always' : door ? 'door' : '';
+        if (want === this._fw) return;
+        this._fw = want;
+        this.lights.carOwn('footwell', want ? isFootwell : null);
     }
 
     /**
