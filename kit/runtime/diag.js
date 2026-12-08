@@ -11,8 +11,24 @@
  *
  * A functional (0xDF) request gets one reply per ECU; BMW collects them until
  * nothing arrives for a while. 0x7F xx 0x78 = "response pending" (wait longer).
+ *
+ * Sleep guard: once the head unit has said nobody is using it (its power mode off and on its way to sleep: every
+ * *_USER_OFF mode, sleep delay, power down) or the car itself has said the customer is not in it (locked and left:
+ * its state 1-3 in the state field, never guessed from anything else; kit/runtime/condition.js), for
+ * PARKED_GRACE_MS, nothing is sent. The screen on for someone, someone in the car, the ignition on, diagnosis or the
+ * engine running: everything goes as before (the screen switched off with the ignition on, the car's state 7 and up,
+ * doesn't stop anything); neither said (an older unit, a car that sends neither): as before too. physical() answers null (no reply), functional() no replies. Requests to a car
+ * going to sleep keep it awake (the body module's sleep errors, the standby current over its limit), so this holds
+ * for every app, whatever its own checks; the grace lets an app hand back what it holds (lights) as the car parks.
+ * The guard is asked again before each busy retry, so a request turned away just before it starts isn't sent after.
+ * opts.person (physical() and send()): a request someone in or at the car asked for just now (Cockpit's seat moves
+ * and their position reads, started by a door opening or a press): sent whatever the guard says, since a person
+ * there is what the guard can't see (the head unit off with someone sitting in the car, WOHNEN).
  */
 const EventEmitter = require('events');
+const { watchCondition, isParked, watchPower } = require('./condition');
+const PARKED_GRACE_MS = 60000;
+const HELD = 'HELD_FOR_SLEEP';    // send()'s verdict for a request the sleep guard kept back
 
 const IFACE = 'com.harman.infotainment.systemfunctions.tasu.tasu.InternalTasu';
 const INSTANCE = 'SystemFunctionsInternalTasuInst1';
@@ -44,9 +60,43 @@ class Diag extends EventEmitter {
         this.busyMs = 1000;           // pause before a retry when the transport is busy (x 1, 2, 3, 4)
         this.busyLog = true;          // log each busy verdict (false: only count them in .busy)
         this.busy = 0;
+        this.parkedSince = 0;         // when the car said the customer is not in it (0: not, or not said)
+        this.offSince = 0;            // when the head unit said nobody is using it (0: in use, or not said)
+        this.parkedHeld = 0;          // requests not sent for either
+        this.carState = undefined;    // the car's own state, 1..12 (condition.js)
+    }
+
+    /** The head unit off (nobody using it) or the car locked and left, longer than the grace: nothing is sent. */
+    parked() {
+        const now = Date.now();
+        // (the screen switched off while the ignition is on or the car is driven doesn't count: state 7 and up)
+        const ignition = this.carState !== undefined && this.carState >= 7;
+        return (!!this.offSince && !ignition && now - this.offSince >= PARKED_GRACE_MS) || (!!this.parkedSince && now - this.parkedSince >= PARKED_GRACE_MS);
+    }
+
+    _held() {
+        if (!this.parkedHeld++) this.log.info('diagnostics: ' + (this.offSince ? 'the head unit is off' : 'the car is locked and left') + ', nothing sent so the car can sleep');
+        return true;
+    }
+
+    _awake(why) {
+        if (this.parkedHeld) this.log.info('diagnostics: ' + why + ' (' + this.parkedHeld + ' requests held meanwhile)');
+        this.parkedHeld = 0;
     }
 
     async init() {
+        watchCondition(this.signals, this.log, (n) => {
+            if (this.carState === undefined) this.log.info('diagnostics: sleep guard: the car\'s state ' + n);
+            this.carState = n;
+            const p = isParked(n);
+            if (p && !this.parkedSince) this.parkedSince = Date.now();
+            else if (!p && this.parkedSince) { this.parkedSince = 0; if (!this.offSince) this._awake('the car is in use again'); }
+        }, { strict: true });
+        watchPower(this.signals, this.log, (on, raw) => {
+            if (!this.powerSeen) { this.powerSeen = true; this.log.info('diagnostics: sleep guard: the head unit ' + raw); }
+            if (!on && !this.offSince) this.offSince = Date.now();
+            else if (on && this.offSince) { this.offSince = 0; if (!this.parkedSince) this._awake('the head unit is on again (' + raw + ')'); }
+        });
         try {
             this.p = await this.signals.proxy(IFACE, INSTANCE);
             await this.signals.on(this.p, 'sendTasuResponse', (v) => this._onResponse(v), this.log);
@@ -80,6 +130,8 @@ class Diag extends EventEmitter {
         const maxRetries = opts && opts.maxRetries != null ? opts.maxRetries : 4;
         const callTimeoutMs = opts && opts.callTimeoutMs || 8000;
         const retryBaseMs = opts && opts.retryBaseMs || this.busyMs;
+        const person = !!(opts && opts.person);
+        if (!person && this.parked() && this._held()) return HELD;
         if (!this.quiet) this.log.info('UDS -> ' + hex(target) + ': ' + hex(sid) + ' ' + d.map((x) => hex(x)).join(' '));
         for (let attempt = 0; ; attempt++) {
             const r = await this.signals.call(this.p, 'sendTasuRequest', {
@@ -92,6 +144,8 @@ class Diag extends EventEmitter {
             this.busy++;
             if (this.busyLog) this.log.info('transport busy (' + verdict + '), retrying');
             await new Promise((res) => setTimeout(res, retryBaseMs * (attempt + 1)));
+            // (the guard may have started while it waited: a retry is a new send)
+            if (!person && this.parked() && this._held()) return HELD;
         }
     }
 
@@ -104,6 +158,7 @@ class Diag extends EventEmitter {
      * once no reply arrived for idleMs (BMW waits up to 10 s per reply).
      */
     async functional(sid, data, opts) {
+        if (this.parked() && this._held()) return new Map();
         const idleMs = (opts && opts.idleMs) || 4000, maxMs = (opts && opts.maxMs) || 25000;
         const replies = new Map();
         let idle, hard, onFrame, onErr, finish, kick;
@@ -126,7 +181,9 @@ class Diag extends EventEmitter {
             onErr = (e) => this.log.warn('TASU error during scan: ' + e);
             this.on('frame', onFrame); this.on('tasError', onErr);
         });
-        try { this._check(await this.send(ALL, sid, data)); } catch (e) { finish(); throw e; }
+        let verdict;
+        try { verdict = await this.send(ALL, sid, data); if (verdict !== HELD) this._check(verdict); } catch (e) { finish(); throw e; }
+        if (verdict === HELD) { finish(); return done; }
         // timers from when the transport took the request (send() may have waited for it)
         if (!idle) kick(idleMs + 2000);          // first replies can take a moment
         hard = setTimeout(finish, maxMs);
@@ -139,6 +196,7 @@ class Diag extends EventEmitter {
      * talking to the same ECU at the same time.
      */
     async physical(target, sid, data, timeoutMs, accept, opts) {
+        if (!(opts && opts.person) && this.parked() && this._held()) return null;
         let t, hardTimer, onFrame, finish, done = false;
         const got = new Promise((resolve) => {
             finish = (v) => {
@@ -162,7 +220,9 @@ class Diag extends EventEmitter {
             this.on('frame', onFrame);
             if (opts && opts.hardTimeoutMs) hardTimer = setTimeout(() => finish(null), opts.hardTimeoutMs);
         });
-        try { this._check(await this.send(target, sid, data, opts)); } catch (e) { finish(null); throw e; }
+        let verdict;
+        try { verdict = await this.send(target, sid, data, opts); if (verdict !== HELD) this._check(verdict); } catch (e) { finish(null); throw e; }
+        if (verdict === HELD) { finish(null); return got; }
         if (!done && !t) t = setTimeout(() => finish(null), timeoutMs || 4000); // from when the transport took it
         return got;
     }

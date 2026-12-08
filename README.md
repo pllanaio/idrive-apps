@@ -15,7 +15,7 @@ of several. It is this repository's only app: a fork of
 runtime, build tools) it is built with. The source repo's own guide (how the head unit works, building, writing your own
 app) is in [KIT.md](KIT.md).
 
-**Version 3.1.7.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
+**Version 3.2.0.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
 with the MGU should work for the values they send. The seats are tested on a G26's front seats only.
 
 > **Cockpit moves the front seats with their own motors.** It does this only while the car stands still, and stops at
@@ -151,6 +151,15 @@ taken from the source repo at build time.
   every 1.4 s (3.1.4: slower than before, so each step comes on time and the sweep runs evenly). That's as many
   writes to the lights as the blink before it, so it doesn't load the light module more. The
   rear doors keep your colour. An open door can show red.
+- **Footwell entry light** (3.2.0): with a door open, the footwell lights are left to the car, so its bright white
+  entry light shows instead of your colour; your colour comes back once the doors are shut. A setting leaves them to
+  the car all the time, which also keeps the white reading light.
+- **Two colours without flashes** (3.2.0): with upper and lower in different colours, the 40 s renewal no longer
+  flashes one zone in the other's colour.
+- **When the light reads hang** (3.2.0): some body modules (seen on G21 / G22) answer the light read "busy" or not at
+  all, while BMW's own menu still works. Cockpit then tests one harmless write per bus, and if the body module takes
+  it, your colour goes on all lights at once (one colour, no upper / lower). After three such starts it tries the
+  write first. *Look again* still reads.
 
 The ambient light runs from the car's start with the app closed. With Ambient config installed too, the app started
 first drives the lights and the other leaves them alone. To leave the lights to another app for good, switch Cockpit's
@@ -211,7 +220,7 @@ Eight groups:
 | **Tabs** | which tabs Cockpit has: Performance, Seats, M View, Trips and Ambient each switch off (Driving is always there) |
 | **Gauges** | engine type, redline, rev scale, boost and torque scales, power and boost sources, peak markers and hold, xDrive card, 48 V battery |
 | **Dyno & drag** | weight, body shape, drivetrain loss, the ECU torque overlay, the drag split, one-foot rollout |
-| **Ambient light** | decor lights with upper or lower, night dimming, your colour back at each start, the car's own door warning, steering wheel side |
+| **Ambient light** | decor lights with upper or lower, night dimming, your colour back at each start, the car's own door warning, the footwell's white entry light (on by default), steering wheel side |
 | **Seats** | easy entry when a front door opens (on by default) |
 | **Units** | speed, pressure, power, torque, temperature |
 | **Screen** | colour theme, layout, bottom bar (Standard), gauges frame rate, renderer, demo data |
@@ -269,7 +278,9 @@ Cockpit starts with the car (the ambient light needs it running) and shows up in
   exception: the seat motors (below). It is used for the values the car doesn't send: front axle torque, battery
   details, gearbox oil, misfires, fuel trims, the seat positions.
 - **Reads only while the tab that needs them is on screen,** and none once the car is locked and left, so a parked car
-  can sleep. A tab switched off in Settings > Tabs reads nothing at all (Seats off: no door moves a seat either).
+  can sleep. From 3.2.0 the diagnostic link itself also sends nothing once the car has been locked and left, or the
+  head unit off with the ignition off, for a minute (the ambient light is given back first). That covers every part
+  of Cockpit except a seat move someone just started (a door opening, a press) and that move's own reads, so the body module and gateway aren't kept awake. The ignition on or the engine running lifts it at once. A tab switched off in Settings > Tabs reads nothing at all (Seats off: no door moves a seat either).
 - **Nothing leaves the car** unless you switch Settings > Log upload on and give it a repository (below). The package
   asks for the MGU Store's internet (`mguInternet`) only for that.
 - **The ambient light is the one thing written:** through the body module, as BMW's own menu does. *Original colour*

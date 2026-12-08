@@ -39,6 +39,7 @@ const G = require('./kit/gauges');
 const { withAlpha } = require('./kit/canvas');
 const { Diag } = require('./kit/diag');
 const Car = require('./kit/car');
+const { watchPower } = require('./kit/condition');
 const { Ambient, SLOTS } = require('./ambient');
 const { Lights } = require('./lights');
 const { Control } = require('./control');
@@ -133,7 +134,11 @@ async function background(bg, opts) {
     // the car locked and left (parked, standby: nobody in it) gives the lights back and nothing is written, so the car
     // can sleep; living, ignition, driving: ours again. A car that has not said its state: not driven and the app not
     // used for IDLE_MS counts as left
-    let stateSeen = false, activeT = Date.now();
+    let stateSeen = false, activeT = Date.now(), carState, headUnitOff = false;
+    // away: the car locked and left, or the head unit off (nobody using it, going to sleep) with the ignition off: the
+    // lights given back while the diagnostic link still sends (its sleep guard holds everything a minute later)
+    const awayNow = () => control.away((carState !== undefined && carState <= 3) || (headUnitOff && !(carState >= 7)));
+    watchPower(signals, log, (on) => { headUnitOff = !on; log.info('head unit ' + (on ? 'on' : 'off: the lights given back')); awayNow(); });
     const active = () => { activeT = Date.now(); if (!stateSeen && control._away) control.away(false); };
     // the state from either of the car's two copies (some cars send only the one without a CRC); without one, the
     // partial networks it keeps awake, numbered the same (KOM_PARKEN... = 1-3, no communication = parked)
@@ -150,7 +155,8 @@ async function background(bg, opts) {
         if (n === undefined) return;
         if (!sources.has(field)) { sources.add(field); log.info('vehicle state: from ' + field + ' (' + n + ')'); }
         stateSeen = true;
-        control.away(n <= 3);
+        carState = n;
+        awayNow();
     };
     signals.watch('de.bmw.infrastructure.VehicleCondition', '1', {
         VehicleCondition: onCondition('VehicleCondition'),
@@ -178,7 +184,7 @@ async function background(bg, opts) {
         if (key === 'nightDim') control.night(control._night);
         if (key === 'decorWith') { S.setDecor(settings.get('decorWith')); lights.redraw(); }
         if (key === 'follow') control.apply();
-        if (key === 'turnGlow' || key === 'doorRed' || key === 'hazardRed' || key === 'drive') control.signals();
+        if (key === 'turnGlow' || key === 'doorRed' || key === 'hazardRed' || key === 'drive' || key === 'footwellDoor' || key === 'footwellCar') control.signals();
         if (key === 'doorCar') control.carDoorSetting();
     });
     const others = new Others({ log }).start();

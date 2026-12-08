@@ -2,7 +2,7 @@
   "id": "cockpit_combo",
   "title": "Cockpit",
   "description": "Tabs of one app: Driving (engine, boost, power, xDrive, batteries in M Vitals' look), Performance (Virtual Dyno beside Drag Timer), Seats, M View (tyres, oil, coolant and gearbox temperatures, misfires per cylinder, fuel trims and timing) and Ambient config's colours, animations and driving modes",
-  "version": "3.1.7",
+  "version": "3.2.0",
   "vendor": "custom",
   "loggingId": "OAA3",
   "iconGlyph": "gauge",
@@ -714,6 +714,22 @@
       "group": "Ambient light",
       "when": { "tabAmbient": true },
       "label": "Ambient: open door shows the car's own warning (G20 / G26)",
+      "type": "bool",
+      "default": false
+    },
+    {
+      "key": "footwellDoor",
+      "group": "Ambient light",
+      "when": { "tabAmbient": true },
+      "label": "Ambient: footwell lights white with a door open (the car's own entry light)",
+      "type": "bool",
+      "default": true
+    },
+    {
+      "key": "footwellCar",
+      "group": "Ambient light",
+      "when": { "tabAmbient": true },
+      "label": "Ambient: footwell lights always the car's (keeps the white reading light)",
       "type": "bool",
       "default": false
     },

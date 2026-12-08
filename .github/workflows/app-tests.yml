@@ -45,6 +45,7 @@ jobs:
       - run: node kit/tools/test_combo.js
       - run: node kit/tools/test_ambient_page.js
       - run: node kit/tools/test_diag_options.js
+      - run: node kit/tools/test_diag_sleep_guard.js
       - run: node kit/tools/test_ambient_config.js
       - run: node kit/tools/test_ambient_modes.js
       - run: node kit/tools/test_ambient_rgb.js
@@ -71,6 +72,7 @@ jobs:
       - run: node kit/tools/test_combo.js
       - run: node kit/tools/test_ambient_page.js
       - run: node kit/tools/test_ambient_modes.js
+      - run: node kit/tools/test_diag_sleep_guard.js
       # with the flags BMW's app manager starts apps with; 10 times: Node 8's inspector crashed about every second run
       # when the session closed inside its own callback (profile.js)
       - run: for i in 1 2 3 4 5 6 7 8 9 10; do node --expose-gc --serialize_eager --max_old_space_size=341 kit/tools/test_profile.js || exit 1; done
