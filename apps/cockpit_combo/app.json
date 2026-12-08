@@ -2,7 +2,7 @@
   "id": "cockpit_combo",
   "title": "Cockpit",
   "description": "Tabs of one app: Driving (engine, boost, power, xDrive, batteries in M Vitals' look), Performance (Virtual Dyno beside Drag Timer), Seats, M View (tyres, oil, coolant and gearbox temperatures, misfires per cylinder, fuel trims and timing) and Ambient config's colours, animations and driving modes",
-  "version": "3.2.0",
+  "version": "3.3.0",
   "vendor": "custom",
   "loggingId": "OAA3",
   "iconGlyph": "gauge",
@@ -39,7 +39,7 @@
   },
   "signals": {
     "de.bmw.infrastructure.SecureMileage": { "_optional": "Trips: the odometer (else the speed adds up the distance)", "mileage": "rs" },
-    "de.bmw.infotainment.KombiIF": { "_optional": "Trips: the fuel in the tank and the odometer", "statusRangeTankStatus": "rs", "statusTimeDate": "rs", "timeDateUTC": "rs" },
+    "de.bmw.infotainment.KombiIF": { "_optional": "Trips: the fuel in the tank and the odometer; the cluster's clock for the local time", "statusRangeTankStatus": "rs", "statusTimeDate": "rs", "statusShowTimeDate": "rs", "timeDateUTC": "rs" },
     "com.harman.infotainment.systeminfrastructure.autotime.autotime.AutoTime": { "_optional": "Trips: times in the car's local time (else UTC, the head unit's clock)", "_instances": "Inst1", "current": "rs" },
     "de.bmw.infotainment.lsc.LSCDataSink": { "_optional": "Trips: the fuel in the tank, a second source", "mileageRange": "s", "fuelSupply": "s" },
     "de.bmw.infotainment.resetlogic.ResetLogic": { "_optional": "Trips: the car's own average consumption (logged, to compare)", "averageConsumption": "rs" },

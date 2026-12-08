@@ -36,6 +36,9 @@ LANGS = ['ar_AE', 'cs_CZ', 'da_DK', 'de_DE', 'el_GR', 'en_GB', 'en_US', 'es_ES',
 NATIVE = ['certmgr', 'codings', 'ecu', 'nare_logging', 'necemapaths', 'personalization',
           'smrf-native-cpp', 'someip', 'wscpp-client']
 
+# the controller for every app, for a head unit whose HMI has no controller gate (kit/runtime/display.js frontCcu)
+CCU_IFACE, CCU_FIELD = 'de.bmw.infotainment.controlelements.FrontCCU', 'statusRotaryEncoderState'
+
 # Platform proxies every OAP app needs (same set BMW's apps declare).
 PLATFORM_PROXIES = {
     "de.bmw.infotainment.hmi.entrypoint.EntryPoint": "*",
@@ -615,7 +618,15 @@ UPLOAD_SETTING = {
 
 
 def kit_features(spec):
-    """app.json with what its kit features need: "logUpload" adds the uploadLogs setting and "internet"."""
+    """app.json with what its kit features need: "logUpload" adds the uploadLogs setting and "internet"; every app gets
+    the car's controller (FrontCCU), the knob the runtime reads when the renderer has none (display.js frontCcu), as an
+    "_optional" signal: a unit whose catalog lacks it installs the app without it instead of refusing the whole app."""
+    signals = spec.setdefault('signals', {})
+    c = signals.get(CCU_IFACE)
+    if c is None:
+        signals[CCU_IFACE] = {'_optional': 'the controller when the renderer has none', CCU_FIELD: 'rs'}
+    elif isinstance(c, dict):
+        c.setdefault(CCU_FIELD, 'rs')
     if spec.get('logUpload'):
         spec['internet'] = True
         settings = spec.setdefault('settings', [])
