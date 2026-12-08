@@ -420,11 +420,6 @@ def manifest_for(spec):
         else:
             entry = '*'
         proxies[iface] = entry
-    c = proxies.get(CCU_IFACE)
-    if c is None:
-        proxies[CCU_IFACE] = {'instances': '1', 'attributes': {CCU_FIELD: 'rs'}}
-    elif isinstance(c, dict):
-        c.setdefault('attributes', {}).setdefault(CCU_FIELD, 'rs')
     return {'proxies': proxies, 'services': PLATFORM_SERVICES}
 
 
@@ -623,7 +618,15 @@ UPLOAD_SETTING = {
 
 
 def kit_features(spec):
-    """app.json with what its kit features need: "logUpload" adds the uploadLogs setting and "internet"."""
+    """app.json with what its kit features need: "logUpload" adds the uploadLogs setting and "internet"; every app gets
+    the car's controller (FrontCCU), the knob the runtime reads when the renderer has none (display.js frontCcu), as an
+    "_optional" signal: a unit whose catalog lacks it installs the app without it instead of refusing the whole app."""
+    signals = spec.setdefault('signals', {})
+    c = signals.get(CCU_IFACE)
+    if c is None:
+        signals[CCU_IFACE] = {'_optional': 'the controller when the renderer has none', CCU_FIELD: 'rs'}
+    elif isinstance(c, dict):
+        c.setdefault(CCU_FIELD, 'rs')
     if spec.get('logUpload'):
         spec['internet'] = True
         settings = spec.setdefault('settings', [])

@@ -81,5 +81,27 @@ with tempfile.TemporaryDirectory() as d:
         f.write('not json')
     ok(build.fit_to_unit(m2, spec, cat) == {} and json.dumps(m2) == before, 'an unreadable catalog: nothing changes')
 
+# the car's controller (FrontCCU), which every app gets for the runtime's fallback: optional, so a unit without it
+# (or without its field) still installs the app, and meta.json's "optional" names it
+ccu = build.CCU_IFACE
+s1 = build.kit_features({'id': 'c', 'signals': {}})
+ok(s1['signals'][ccu].get(build.CCU_FIELD) == 'rs' and s1['signals'][ccu].get('_optional'), 'every app gets FrontCCU, optional')
+s2 = build.kit_features({'id': 'c', 'signals': {ccu: {'other': 'rs'}}})
+ok(s2['signals'][ccu] == {'other': 'rs', build.CCU_FIELD: 'rs'}, 'an app\'s own FrontCCU keeps its fields and gets the knob\'s')
+with tempfile.TemporaryDirectory() as d:
+    cat = os.path.join(d, 'someip-interfaces.json')
+    with open(cat, 'w') as f:
+        json.dump({'interfaces': {'de.bmw.infotainment.vehicle.CDS': {'fields': {}}}}, f)
+    s3 = build.kit_features({'id': 'c', 'signals': {}})
+    m3 = build.manifest_for(json.loads(json.dumps(s3)))
+    ok(ccu in m3['proxies'], 'FrontCCU asked for where the unit has it')
+    missing = build.fit_to_unit(m3, s3, cat)
+    ok(ccu not in m3['proxies'] and ccu in missing, 'a unit without FrontCCU: it goes, the app installs: ' + str(missing))
+    with open(cat, 'w') as f:
+        json.dump({'interfaces': {ccu: {'fields': {'other': {'getter': {}}}}}}, f)
+    m4 = build.manifest_for(json.loads(json.dumps(s3)))
+    build.fit_to_unit(m4, s3, cat)
+    ok(ccu not in m4['proxies'], 'a FrontCCU without the knob\'s field: nothing left, it goes')
+
 print('fit_to_unit: %d checks, %d failed' % (checks, fails))
 sys.exit(1 if fails else 0)
