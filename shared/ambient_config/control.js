@@ -14,7 +14,7 @@
  * The car locked and left (parked or standby, nobody in it: away(true)): every light back to the car's own and nothing
  * renewed; someone back in (living, ignition, driving): the look again, with the welcome sweep when it is on.
  * Over the look (or the car's own colour), with their settings switched on (both off by default): turn(side) - while a turn signal is on, that side's
- * front door line sweeps green front to back like a car's dynamic indicator, then goes dark (sweep(); setting turnGlow; hazards: both sides; not with
+ * front door line sweeps green (setting turnModeColour: the colour on now) front to back like a car's dynamic indicator, then goes dark (sweep(); setting turnGlow; hazards: both sides; not with
  * the car locked and left); doors(open) - an open door's line blinks red until it closes (setting doorRed; not with
  * the car locked and left, so a door left open does not keep the body module awake); with the hazards on (setting
  * hazardRed) every light pulses red, bright then dim, in place of the turn glow (not with the car locked and left). Left is
@@ -155,6 +155,7 @@ class Control {
         // into any Sport variant from another group (Comfort to Sport+, not Sport to Sport+)
         if (groupOf(m) === 'sport' && was && groupOf(was) !== 'sport' && this.settings.get('sportPulse')) {
             this._show(Object.assign(copy(t.look || this.look()), { kind: 'pulse', then: t.look }));
+            if (this._turnSides) this._turnGlow();
             return;
         }
         this.apply();
@@ -194,13 +195,9 @@ class Control {
             this.lights.overlay('hazard', hazard ? () => true : null, pulse(RED));
         }
         const turn = this.settings.get('turnGlow') === true && !this._away && !hazard ? this._turn : null;
-        const sides = turn === 'both' ? ['driver', 'passenger'] : turn ? [side(turn)] : [];
+        this._turnSides = turn === 'both' ? ['driver', 'passenger'] : turn ? [side(turn)] : [];
+        this._turnGlow();
         const all = () => this.lights.lights || [];
-        const key = sides.join();
-        if (key !== this._glow) {
-            this._glow = key;
-            this.lights.overlay('turn', sides.length ? turnLightsOf(all, sides) : null, sweep(GLOW, sides.length));
-        }
         this._carDoor();
         this._footwell();
         // our red blink: the open doors the car's own warning doesn't show
@@ -209,6 +206,23 @@ class Control {
             this._red = doors.join();
             this.lights.overlay('doors', doors.length ? linesOf(all, (l) => doors.indexOf(doorOf(l)) >= 0) : null, blink(RED));
         }
+    }
+
+    /** The turn glow's colour: green, or with turnModeColour (Cockpit 3.3.1) the colour on now (a driving mode's look or the
+     *  driver's own, its upper colour); green where none is known (BMW's own colour, nothing lit). */
+    glowColour() {
+        if (this.settings.get('turnModeColour') !== true) return GLOW;
+        const l = this.target().look, u = l && l.upper;
+        const rgb = u && Array.isArray(u.rgb) && u.rgb.length === 3 ? u.rgb : null;
+        return rgb && !(u.bright <= 0) && rgb.some((x) => x > 0) ? rgb.slice() : GLOW;
+    }
+    /** The turn glow's overlay, renewed when its sides or its colour change. */
+    _turnGlow() {
+        const sides = this._turnSides || [], all = () => this.lights.lights || [];
+        const rgb = this.glowColour(), key = sides.join() + (sides.length ? '/' + rgb.join() : '');
+        if (key === this._glow) return;
+        this._glow = key;
+        this.lights.overlay('turn', sides.length ? turnLightsOf(all, sides) : null, sweep(rgb, sides.length));
     }
 
     /**
@@ -267,6 +281,7 @@ class Control {
     apply() {
         const t = this.target();
         if (t.look) this._show(t.look); else { this._shown = null; this.lights.carColour(); }
+        if (this._turnSides) this._turnGlow();      // a glow in the colour on now follows a new mode or look
     }
 
     _show(scene) {
