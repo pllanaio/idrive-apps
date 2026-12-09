@@ -15,7 +15,7 @@ of several. It is this repository's only app: a fork of
 runtime, build tools) it is built with. The source repo's own guide (how the head unit works, building, writing your own
 app) is in [KIT.md](KIT.md).
 
-**Version 3.3.0.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
+**Version 3.3.1.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
 with the MGU should work for the values they send. The seats are tested on a G26's front seats only.
 
 > **Cockpit moves the front seats with their own motors.** It does this only while the car stands still, and stops at
@@ -148,7 +148,10 @@ taken from the source repo at build time.
 - **Animations:** moving scenes.
 - **Modes:** a look for each driving mode (Sport, Comfort, Eco Pro, Adaptive).
 - **Signals:** a turn signal sweeps that side's front door line green, front to back like a car's dynamic indicator
-  (3.1.1): on a G26 the line's first strip lights, then 0.4 s later its second, both stay lit, then both go dark,
+  (3.1.1). With "turn signal glow in the driving mode's colour" in Settings (3.3.1, off by default) the sweep takes the
+  colour on now instead: the driving mode's colour, or yours, at full brightness; green where Cockpit doesn't know the
+  colour (BMW's original colour, the car's own). In the same colour as the line, the sweep shows as the line going dark
+  and lighting again, less striking than green. The sweep itself: on a G26 the line's first strip lights, then 0.4 s later its second, both stay lit, then both go dark,
   every 1.4 s (3.1.4: slower than before, so each step comes on time and the sweep runs evenly). That's as many
   writes to the lights as the blink before it, so it doesn't load the light module more. The
   rear doors keep your colour. An open door can show red.
@@ -225,7 +228,7 @@ Eight groups:
 | **Tabs** | which tabs Cockpit has: Performance, Seats, M View, Trips and Ambient each switch off (Driving is always there) |
 | **Gauges** | engine type, redline, rev scale, boost and torque scales, power and boost sources, peak markers and hold, xDrive card, 48 V battery |
 | **Dyno & drag** | weight, body shape, drivetrain loss, the ECU torque overlay, the drag split, one-foot rollout |
-| **Ambient light** | decor lights with upper or lower, night dimming, your colour back at each start, the car's own door warning, the footwell's white entry light (on by default), steering wheel side |
+| **Ambient light** | decor lights with upper or lower, night dimming, your colour back at each start, the turn signal glow in the driving mode's colour, the car's own door warning, the footwell's white entry light (on by default), steering wheel side |
 | **Seats** | easy entry when a front door opens (on by default) |
 | **Units** | speed, pressure, power, torque, temperature |
 | **Screen** | colour theme, layout, bottom bar (Standard), gauges frame rate, renderer, demo data |

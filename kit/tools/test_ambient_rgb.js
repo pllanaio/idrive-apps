@@ -484,6 +484,30 @@ ok(Math.round(S.hueOf([0, 0, 255])) === 240 && S.hsv(120, 1, 1).join() === '0,25
         && fake.overs.turn.at(SWEEP_MS + 10, true, pl(0x05)).bright === 100 && fake.overs.turn.at(2 * SWEEP_ON_MS + 10, true, pl(0x05)).bright === 0,
         'hazards: twice the writes, every time doubled');
     c.turn(null);
+    {
+        // turnModeColour (3.3.1): the glow in the colour on now, a driving mode's or the driver's own; green with none known
+        const rgbAt = () => fake.overs.turn.at(0, true, pl(0x05)).rgb.join();
+        c.setLook({ kind: 'solid', upper: { rgb: [0, 80, 255], bright: 60 } });
+        c.setModeLook('sport', { kind: 'solid', upper: { rgb: [255, 40, 0], bright: 70 }, lower: { rgb: [255, 40, 0], bright: 70 }, speed: 2 });
+        amb._m = 'comfort'; amb.emit('change');
+        c.turn('left');
+        ok(rgbAt() === '0,230,60', 'turnModeColour off (default): green');
+        settings.set('turnModeColour', true); c.signals();
+        ok(rgbAt() === '0,80,255' && fake.overs.turn.at(0, true, pl(0x05)).bright === 100, 'on, Comfort with nothing picked: the driver\'s colour, at full brightness');
+        amb._m = 'sport'; amb.emit('change');
+        ok(rgbAt() === '255,40,0', 'into Sport while signalling: Sport\'s colour at once');
+        c.setModeLook('sport', 'original');
+        ok(rgbAt() === '0,230,60', 'Sport on BMW\'s original colour: not known, green');
+        c.carColour(); amb._m = 'comfort'; amb.emit('change');
+        ok(rgbAt() === '0,230,60', 'the car\'s own colour: green');
+        c.setLook({ upper: { rgb: [0, 0, 0], bright: 60 } });
+        ok(rgbAt() === '0,230,60', 'a black look: green, not a dark glow');
+        c.turn(null);
+        ok(!fake.overs.turn, 'turn signal off: the glow off');
+        c.setLook({ upper: { rgb: [0, 80, 255], bright: 60 } });
+        ok(!fake.overs.turn, 'a new look with no signal on: no glow');
+        settings.set('turnModeColour', false); c.setModeLook('sport', null);
+    }
     fake.lights = fake.lights.filter((l) => l.loc < 0x62);
     c.doors([]); c.doors(['driver front']);
     fake.lights = fake.lights.filter((l) => l.loc !== 0x05);
