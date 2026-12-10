@@ -18,6 +18,8 @@ const { withAlpha, mix } = require('./kit/canvas');
 const { SeatModules, AXES: MOD_AXES, LO, HI } = require('./seatmod');
 const { SeatMover } = require('./seatmove');
 const { LumbarWave, LEVELS } = require('./lumbar_wave');
+const { SeatCapture } = require('./seat_capture');
+const { qrTextSheet } = require('./kit/qrlog');
 
 const IFACE = 'de.bmw.body.seat.SeatTargetAdjustment', INSTANCE = '1';
 const DRIVER = 0, POLL_MS = 2000, CALL_MS = 3000;
@@ -60,6 +62,7 @@ class Seats {
         this.enabled = o.enabled || (() => true);
         // the seat modules themselves over the diagnostic link (seatmod.js), when Combo has one
         this.modules = o.link ? new SeatModules({ link: o.link, log: o.log, now: this.now, values: o.values, yieldTo: o.yieldTo }) : null;
+        this.ui = o.ui || null;
         // memory 1-3 and easy entry: with the link's seat writer only (kit/readonly-diag.js seatMotors)
         this.settings = o.settings || null; this.values = o.values || { live: {} };
         this.mover = this.modules && o.motor ? new SeatMover({ motor: o.motor, modules: this.modules, values: o.values, log: o.log, now: this.now, dataDir: o.dataDir,
@@ -67,6 +70,11 @@ class Seats {
         // Unlike the electric seat motors, lumbar support is pneumatic on many cars. No diagnostic command is assumed.
         this.wave = new LumbarWave({ actuator: o.lumbarActuator, values: this.values, log: o.log, now: this.now,
             movementBusy: () => !!(this.mover && this.mover.run), quietOthers: o.quietOthers });
+        this.capture = new SeatCapture({ link: o.link, modules: this.modules, dataDir: o.dataDir, now: this.now,
+            movementBusy: () => !!(this.mover && this.mover.run) || !!(this.wave && this.wave.run) || !!(this.modules && this.modules.paused) });
+        // Keep a started capture running while the driver uses the OEM switch or another tab is shown.
+        this.captureTimer = setInterval(() => this.capture.tick(), 200);
+        if (this.captureTimer.unref) this.captureTimer.unref();
         this.waveLevels = {};
         this.saving = null;          // { addr, until }: Save pressed, the next slot pressed takes the position
         this.holds = []; this.holding = null;
@@ -133,11 +141,19 @@ class Seats {
             return { axis, name: NAMES[axis] || axis, value: typeof a.axisPositionValue === 'number' ? a.axisPositionValue : null, movement: a.seatMovement };
         });
         this.state = { available: true, why: st === 'OK' || st === null ? (axes.length ? null : 'The car sent no seat motors') : st, axes, at: this.now() };
+        this.capture.targetPosition(this.state);
     }
 
     draw(cv, t) {
         G.panel(cv, t, 24, 44, 1552, 468, 'Seats');
-        cv.text(this.mover ? 'Only while the car stands still. The seat switches stop electric moves.' : 'Reading only: each seat motor\'s position from the seat modules.', 1556, 80, 16, t.dim, { align: 'right' });
+        if (cv.own) {
+            G.button(cv, t, 1112, 56, 205, 40, this.capture.active ? 'Stop log' : 'Record 2 min', () => {
+                if (this.capture.active) this.capture.stop('manual'); else this.capture.start();
+                return null;
+            }, { key: 'seat-capture', primary: this.capture.active });
+            G.button(cv, t, 1330, 56, 222, 40, 'Copy QR log', () => this.showCaptureQr(), { key: 'seat-capture-qr' });
+        }
+        cv.text(this.capture.active ? 'Touch only, release; then Up/Down/Left/Right ~8 s each.' : this.capture.status() + ' · SPNM only if identified.', 1552, 112, 15, t.dim, { align: 'right' });
         const m = this.modules;
         this.holds = [];                 // the arrows drawn this frame, for touch()
         // (a seat module easy entry took at its usual address shows too, before the search)
@@ -160,6 +176,10 @@ class Seats {
         const iface = s.available === true && s.axes.length ? 'BMW seat interface: ' + s.axes.length + ' motors' : s.available === false ? 'BMW seat interface: not available to apps' : 'BMW seat interface: ' + (s.why || 'asking');
         // (not with the seat modules found and memory under them: their notes take that line)
         if (!(this.mover && m && (m.state === 'found' || m.seats.length))) cv.text(iface, 44, 492, 16, t.dim);
+    }
+    showCaptureQr() {
+        this.capture.save(true);
+        return this.ui && this.ui.sheet ? this.ui.sheet(qrTextSheet({ title: 'Seat diagnostic', text: () => this.capture.exportText() })) : false;
     }
     /**
      * One seat: a side view of it (front to the left) whose parts follow the seat's positions on their learned travel,

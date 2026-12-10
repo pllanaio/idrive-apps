@@ -786,7 +786,7 @@ checks.push(
         assert(t1.includes('Dyno') && t1.includes('Drag timer'), 'Performance: ' + t1.join(' | '));
         assert(!t1.includes('Engine speed'), 'Driving still drawn on Performance');
         const t2 = await b.tab(2);
-        assert(t2.some((x) => /^Only while the car stands still/.test(x)) && !t2.includes('Engine speed'), 'Seats: ' + t2.join(' | '));
+        assert(t2.includes('RECORD 2 MIN') && t2.includes('COPY QR LOG') && !t2.includes('Engine speed'), 'Seats: ' + t2.join(' | '));
         const tm = await b.tab(3);
         assert(tm.includes('Engine oil') && tm.includes('Gearbox oil') && tm.includes('Misfires') && tm.includes('Tyres') && tm.includes('Fuel trims & timing') && !tm.includes('Engine oil level') && !tm.some((x) => /NaN|undefined/.test(x)), 'M View: ' + tm.join(' | '));
         const ta = await b.tab(5);
@@ -1595,7 +1595,8 @@ checks.push(
         s.draw(cv, themes.theme('m_tricolour'));
         // without the seat writer: the seat drawn, no arrows, no memory
         assert(out.includes('Driver seat') && !out.includes('Fore / aft') && !out.includes('SAVE') && !out.some((x) => /NaN|undefined/.test(x)), out.join(' | '));
-        assert(!(cv.targets || []).some((x) => /^seat-/.test(x.key)), 'nothing to press');
+        assert(!(cv.targets || []).some((x) => /^seat-\d+-/.test(x.key)), 'no seat motor action without the writer');
+        assert((cv.targets || []).some((x) => x.key === 'seat-capture'), 'read-only capture remains available');
         assert(/modules 0x6D/.test(s.summary()));
     }],
     ['2.4.5 Seats: a request the transport refuses now and then is asked again; a failed search starts again, not stuck "finding"', async () => {
@@ -2077,7 +2078,7 @@ checks.push(
 
 checks.push(
     ['2.6.3 seat functions probe: BMW\'s seat interfaces listened to, each new value logged once (capped), nothing written', async () => {
-        const { probe, SEAT_FUNCTION, PROXY } = appModule('seatprobe');
+        const { probe, SEAT_FUNCTION, PROXY, COMFORT2, COMFORT_IUK } = appModule('seatprobe');
         const calls = [], subs = {};
         const signals = {
             watch: async (iface, inst, handlers) => { calls.push('watch ' + iface.split('.').pop() + ' ' + inst); subs[iface] = handlers; return { available: iface === SEAT_FUNCTION, error: null }; },
@@ -2086,13 +2087,14 @@ checks.push(
         const logs = [], log = { info: (m) => logs.push(m), warn: (m) => logs.push(m), error: (m) => logs.push(m) };
         const p = probe(signals, log);
         for (let k = 0; k < 5; k++) await new Promise((r) => setImmediate(r));
-        assert.deepStrictEqual(calls, ['watch SeatFunction 1', 'watch SeatCommandProxyCtrl Inst1']);
-        assert(Object.keys(subs[SEAT_FUNCTION]).indexOf('statusSeatAdjustmentDR') >= 0 && subs[PROXY].seatProxySeatOperationStatus);
+        assert.deepStrictEqual(calls, ['watch SeatFunction 1', 'watch SeatCommandProxyCtrl Inst1', 'watch ComfortFunction2 1', 'watch ComfortFunctionIuK 1']);
+        assert(Object.keys(subs[SEAT_FUNCTION]).indexOf('statusSeatAdjustmentDR') >= 0 && subs[SEAT_FUNCTION].statusRequestMMIDisplay && subs[PROXY].seatProxySeatOperationStatus);
+        assert(subs[COMFORT2].statusRequestMMIDisplay && subs[COMFORT_IUK].statusSeatAdditionalFunctionSeatDR);
         const dr = subs[SEAT_FUNCTION].statusSeatAdjustmentDR;
         dr({ operationMemoryButtonDR: 'TASTE_1_GEDRUECKT' }); dr({ operationMemoryButtonDR: 'TASTE_1_GEDRUECKT' }); dr({ operationMemoryButtonDR: 'KEINE_AKTION' });
         assert.strictEqual(logs.filter((x) => /statusSeatAdjustmentDR/.test(x)).length, 2, 'a value again is not logged again: ' + logs.join(' | '));
         assert(logs.some((x) => /seat functions: SeatFunction set up, offered by the car: true/.test(x)) && logs.some((x) => /seat proxy set up, offered by the car: false/.test(x)), logs.join(' | '));
-        assert.strictEqual(p.summary(), 'SeatFunction available, 2 values; seat proxy not offered');
+        assert.strictEqual(p.summary(), 'SeatFunction available, 2 values; seat proxy not offered; ComfortFunction2 not offered; ComfortFunctionIuK not offered');
         for (let k = 0; k < 200; k++) subs[SEAT_FUNCTION].statusSeatAdjustment({ n: k });
         assert(logs.filter((x) => /^seat functions: status/.test(x)).length <= 80, 'capped');
     }],

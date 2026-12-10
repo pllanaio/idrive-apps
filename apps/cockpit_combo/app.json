@@ -2,7 +2,7 @@
   "id": "cockpit_combo",
   "title": "Cockpit",
   "description": "Tabs of one app: Driving (engine, boost, power, xDrive, batteries in M Vitals' look), Performance (Virtual Dyno beside Drag Timer), Seats, M View (tyres, oil, coolant and gearbox temperatures, misfires per cylinder, fuel trims and timing) and Ambient config's colours, animations and driving modes",
-  "version": "3.3.2",
+  "version": "3.3.3",
   "vendor": "custom",
   "loggingId": "OAA3",
   "iconGlyph": "gauge",
@@ -108,7 +108,15 @@
     },
     "de.bmw.infotainment.misc.ComfortFunctionIuK": {
       "ambientLightInteriorColour": "w",
-      "statusAmbientLightInteriorColour": "rs"
+      "statusAmbientLightInteriorColour": "rs",
+      "statusSeatAdditionalFunctionSeatDR": "rs",
+      "statusSeatAdditionalFunctionSeatPS": "rs",
+      "statusSeatAdjustmentDR": "rs",
+      "statusSeatAdjustmentPS": "rs"
+    },
+    "de.bmw.infotainment.misc.ComfortFunction2": {
+      "_optional": "Seats capture: requests to show the seat settings display; read only",
+      "statusRequestMMIDisplay": "rs"
     },
     "de.bmw.body.Light": {
       "_optional": "the turn signals: that side's lights breathe green",
@@ -132,6 +140,7 @@
       "statusConfigSMFAMode": "rs",
       "operationSeatMenuDR": "s",
       "operationSeatMenuPS": "s",
+      "statusRequestMMIDisplay": "rs",
       "statusRemoteControlSeatAdjustmentDRPS": "rs"
     },
     "com.harman.infotainment.systeminfrastructure.seatcommandproxy.seatcommandproxy.SeatCommandProxyCtrl": {

@@ -151,7 +151,7 @@ mgu.run({
         const perf = new Perf({ settings, log, dataDir: ctx.dataDir, engine });
         // the Seats tab: the driver seat's position from the car, read only while the tab shows (seats.js)
         // (memory 1-3 and easy entry: the link's one write, seat motors to 0x6D / 0x6E, handed to the Seats tab alone)
-        const seats = new Seats({ signals: ctx.signals, log, link, motor: seatMotors(link), values, settings, dataDir: ctx.dataDir, enabled: () => enabled(SEATS), yieldTo: () => !!(ambLights && ambLights._running && !ambLights.held),
+        const seats = new Seats({ signals: ctx.signals, ui, log, link, motor: seatMotors(link), values, settings, dataDir: ctx.dataDir, enabled: () => enabled(SEATS), yieldTo: () => !!(ambLights && ambLights._running && !ambLights.held),
             // while a seat moves the ambient light writes nothing (its red door blink took the link from the seat)
             quietOthers: (on) => (ambLights && ambLights.hold ? ambLights.hold('seats', on) : null) });
         // easy entry: only a front door opening takes its seat to its easy entry position (seats.js doors()); back by hand
@@ -159,7 +159,11 @@ mgu.run({
         // BMW's own seat functions, listened to (reading only): does the car let an app hear its memory buttons? (seatprobe.js)
         // (only with the Seats tab on: asked once it is)
         let seatProbe = null;
-        const probeSeats = () => { if (!seatProbe && enabled(SEATS)) seatProbe = probe(ctx.signals, log); };
+        const seatOffer = (r) => !r ? 'asking' : r.error ? 'error' : r.available ? 'offered' : 'not offered';
+        seats.capture.probeSummary = () => !seatProbe ? 'SeatFunction not asked; SeatProxy not asked'
+            : 'SeatFunction ' + seatOffer(seatProbe.state.fn) + '; SeatProxy ' + seatOffer(seatProbe.state.proxy)
+                + '; Comfort2 ' + seatOffer(seatProbe.state.comfort2) + '; ComfortIuK ' + seatOffer(seatProbe.state.comfortIuk);
+        const probeSeats = () => { if (!seatProbe && enabled(SEATS)) seatProbe = probe(ctx.signals, log, (name, value, source) => seats.capture.signal(name, value, source)); };
         probeSeats();
         ctx.signals.watch('de.bmw.body.DoorsWindowsRoofMirrors', '1', { CentralLockingSystemAndPanelStatus: (v) => seats.doors(Object.keys(DOOR_FIELDS)
             .filter((k) => v && (v[k] === 1 || /_OFFEN$/.test(String(v[k])))).map((k) => DOOR_FIELDS[k])) }, log)
@@ -358,7 +362,11 @@ mgu.run({
             const rows = [];
             if (tab === DRIVING) rows.push(['Reset peaks', () => { values.resetPeaks(); demoPeaks.resetPeaks(); log.info('peaks reset'); return openRail(null); }, { key: 'peaks', confirm: true }]);
             else if (tab === PERF) rows.push(['Reset run', () => { perf.resetRun(); return openRail(null); }, { key: 'perf-run' }]);
-            else if (tab === SEATS) rows.push(['Read again', () => { seats.again(); seats.poll(); return openRail(null); }, { key: 'seats-again' }]);
+            else if (tab === SEATS) {
+                rows.push(['Read again', () => { seats.again(); seats.poll(); return openRail(null); }, { key: 'seats-again' }]);
+                rows.push([seats.capture.active ? 'Stop seat log' : 'Record seat log', () => { if (seats.capture.active) seats.capture.stop('manual'); else seats.capture.start(); return openRail(null); }, { key: 'seats-capture' }]);
+                rows.push(['Copy seat QR', () => { openRail(null); return seats.showCaptureQr(); }, { key: 'seats-qr' }]);
+            }
             else if (tab === MVIEW) rows.push(['Reset misfires', () => { mview.resetMisfires(); return openRail(null); }, { key: 'misfires' }]);
             else if (tab === TRIPS && trips.current) rows.push(['End trip', () => { trips.endNow(); return openRail(null); }, { key: 'trip-end', confirm: true }]);
             return rows;

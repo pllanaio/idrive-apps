@@ -36,6 +36,56 @@ function dictionary() {
     return dict || null;
 }
 const MAX_PAGES = 8, LINE_MAX = 300, SDK_MAX = 160, TAIL_BYTES = 128 * 1024;
+const TEXT_VERSION = 15, TEXT_MAX_PAGES = 10;
+
+/** Plain UTF-8 QR pages that a normal phone scanner can display and copy. Whole lines only. */
+function plainTextPages(value) {
+    const cap = qr.capacity(TEXT_VERSION, 'L') - 96; // room for the visible page header and omission marker
+    const lines = String(value || '').replace(/\b[A-HJ-NPR-Z0-9]{17}\b/g, '<VIN>').split('\n').filter(Boolean);
+    const date = /^SEAT CAPTURE UTC (\d{4}-\d\d-\d\dT\d\d:\d\d)/.exec(lines[0] || '');
+    if (date) lines.shift();
+    const parts = [];
+    let end = lines.length;
+    while (end > 0 && parts.length < TEXT_MAX_PAGES) {
+        const page = [];
+        let bytes = 0;
+        while (end > 0) {
+            // An unexpectedly long line is shortened in place and marked before encoding.
+            const line = Buffer.byteLength(lines[end - 1]) > cap ? Buffer.from(lines[end - 1]).subarray(0, cap - 16).toString('utf8').replace(/\uFFFD+$/, '') + ' [cut]' : lines[end - 1];
+            const need = Buffer.byteLength(line, 'utf8') + (page.length ? 1 : 0);
+            if (page.length && bytes + need > cap) break;
+            page.unshift(line); bytes += need; end--;
+        }
+        parts.push(page.join('\n'));
+    }
+    if (!parts.length) parts.push('(empty capture)');
+    const omitted = end;
+    if (omitted) parts[parts.length - 1] = '[older lines omitted: ' + omitted + ']\n' + parts[parts.length - 1];
+    return { omitted, parts: parts.map((p, i) => {
+        const body = 'SEATDIAG ' + (date ? date[1] + 'Z ' : '') + (i + 1) + '/' + parts.length + '\n' + p;
+        if (Buffer.byteLength(body, 'utf8') > qr.capacity(TEXT_VERSION, 'L')) throw new Error('plain QR page too large');
+        return body;
+    }) };
+}
+
+/** Shared QR drawing for compressed app logs and plain text diagnostic pages. */
+function drawQr(r, q, bottom) {
+    const box = bottom - (TOP + 4), sc = r.textScale || 1, n = q.size + 8;
+    const dev = Math.max(1, Math.floor(box * sc / n)), side = dev * n / sc;
+    const ox = Math.round((40 + (box - side) / 2) * sc), oy = Math.round((TOP + 4 + (box - side) / 2) * sc);
+    const at = (o, k) => (o + k * dev) / sc;
+    r.fillRect(at(ox, 0), at(oy, 0), side, side, '#ffffff');
+    for (let y = 0; y < q.size; y++) {
+        for (let x = 0; x < q.size;) {
+            if (!q.get(x, y)) { x++; continue; }
+            let e = x;
+            while (e < q.size && q.get(e, y)) e++;
+            r.fillRect(at(ox, x + 4), at(oy, y + 4), (e - x) * dev / sc, dev / sc, '#000000');
+            x = e;
+        }
+    }
+    return box;
+}
 
 /** The log made short for the codes: the last TAIL_BYTES, times as hh:mm:ss, stack and noise lines left out. */
 function logText(file) {
@@ -148,21 +198,7 @@ function qrLogSheet(opts) {
             const targets = [], bottom = 512 + (r.extra || 0) - 6;
             // the code: as big as the page allows, black on white with its quiet zone (4 modules). Each module a whole
             // number of screen pixels (sc: screen pixels a page pixel), so no seams between the rows to trip a reader.
-            const q = code(st.page), box = bottom - (TOP + 4), sc = r.textScale || 1, n = q.size + 8;
-            const dev = Math.max(1, Math.floor(box * sc / n)), side = dev * n / sc;
-            const ox = Math.round((40 + (box - side) / 2) * sc), oy = Math.round((TOP + 4 + (box - side) / 2) * sc);
-            const at = (o, k) => (o + k * dev) / sc;       // module edge k (with the quiet zone) in page pixels
-            const x0 = 40;
-            r.fillRect(at(ox, 0), at(oy, 0), side, side, '#ffffff');
-            for (let y = 0; y < q.size; y++) {
-                for (let x = 0; x < q.size;) {
-                    if (!q.get(x, y)) { x++; continue; }
-                    let e = x;
-                    while (e < q.size && q.get(e, y)) e++;
-                    r.fillRect(at(ox, x + 4), at(oy, y + 4), (e - x) * dev / sc, dev / sc, '#000000');
-                    x = e;
-                }
-            }
+            const box = drawQr(r, code(st.page), bottom), x0 = 40;
             // the text and the buttons on the right
             const tx = x0 + box + 50, tw = 1600 - 40 - tx;
             r.text('QR log', tx, TOP + 46, 34, t.text, { font: 'bold' });
@@ -191,4 +227,43 @@ function qrLogSheet(opts) {
     };
 }
 
-module.exports = { qrLogSheet, pages, logText, SIZES };
+/** A separate, plain-text QR sheet for a small allowlisted diagnostic capture. */
+function qrTextSheet(opts) {
+    const o = opts || {}, st = { page: 0, focus: 1, set: null, codes: {} };
+    const load = () => { st.set = plainTextPages(typeof o.text === 'function' ? o.text() : o.text); st.page = Math.min(st.page, st.set.parts.length - 1); st.codes = {}; };
+    const turn = (d) => { st.page = Math.max(0, Math.min(st.set.parts.length - 1, st.page + d)); };
+    const buttons = [
+        { id: 'prev', label: 'Previous', run: () => { turn(-1); return null; } },
+        { id: 'next', label: 'Next', run: () => { turn(1); return null; } },
+        { id: 'refresh', label: 'Refresh', run: () => { load(); return null; } },
+        { id: 'back', label: 'Back', run: () => 'close' },
+    ];
+    const code = (i) => st.codes[i] || (st.codes[i] = qr.encode(Buffer.from(st.set.parts[i], 'utf8'), { version: TEXT_VERSION, ecl: 'L' }));
+    load();
+    return {
+        title: o.title || 'Seat diagnostic QR',
+        draw(r, t) {
+            r.clear(t.bg);
+            const targets = [], bottom = 512 + (r.extra || 0) - 6, box = drawQr(r, code(st.page), bottom);
+            const tx = 40 + box + 50, tw = 1600 - 40 - tx;
+            r.text(o.title || 'Seat diagnostic', tx, TOP + 46, 34, t.text, { font: 'bold' });
+            r.text('Page ' + (st.page + 1) + ' of ' + st.set.parts.length, tx, TOP + 92, 26, t.text);
+            ['Scan each code with your phone.', 'Copy its plain text, then go to Next.', 'Newest events are on page 1.'].forEach((h, i) => r.text(h, tx, TOP + 138 + i * 32, 22, t.dim));
+            if (st.set.omitted) r.text(st.set.omitted + ' older lines did not fit.', tx, TOP + 240, 20, t.warn);
+            const by = TOP + 278, bw = Math.floor((tw - 16) / 2);
+            const place = { prev: [tx, by, bw], next: [tx + bw + 16, by, bw], refresh: [tx, by + 68, bw], back: [tx + bw + 16, by + 68, bw] };
+            buttons.forEach((b, i) => {
+                const [x, y, w] = place[b.id];
+                pill(r, t, x, y, w, 50, b.label, i === st.focus);
+                targets.push({ x, y: y - 6, w, h: 62, act: () => { st.focus = i; return b.run(); } });
+            });
+            return targets;
+        },
+        move(d) { st.focus = Math.max(0, Math.min(buttons.length - 1, st.focus + (d > 0 ? 1 : -1))); },
+        press() { return buttons[st.focus].run(); },
+        back() { return 'close'; },
+        top() { return st.focus === 0; },
+    };
+}
+
+module.exports = { qrLogSheet, qrTextSheet, plainTextPages, pages, logText, SIZES };

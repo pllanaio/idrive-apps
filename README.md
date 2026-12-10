@@ -103,6 +103,59 @@ This fork also shows a **lumbar wave** control with three intensity levels. It r
 lumbar actuator is supplied for the car; the electric seat-motor command is not a lumbar command. See the
 [hardware gate and adapter contract](docs/lumbar-wave.md).
 
+**Seat and lumbar capture:** In Seats, select **Record 2 min** (or the same action in the iDrive side bar). Optionally
+touch the car's lumbar cross without pressing it as a comparison; on some cars this does nothing. Then press
+**up, down, left and right** for about eight seconds in each direction, releasing between directions, and select
+**Stop log**. BMW's
+[G30 seat control description](https://www.press.bmwgroup.com/canada/article/attachment/T0264877EN/378005#page=4)
+describes touch sensors that can open a seat menu before a movement button is pressed on equipped seats. The observed
+seat-setting prompt in this G31 appears on pressing the lumbar or side-bolster button. A menu event alone therefore
+does not identify the direction or prove a lumbar actuator command. **Copy QR log**
+shows the last capture as numbered *plain text* QR codes. Scan each page with a phone's ordinary QR reader, copy its
+text, and send all pages in order. This differs from Settings > QR log, whose compressed codes need the decoder below.
+The capture lasts at most two minutes, keeps up to 48 short event lines, and never starts on its own. It records
+selected `SeatFunction` field changes and the already polled seat module positions, motor states and switches.
+That includes `operationSeatMenuDR/PS`, `statusRequestMMIDisplay`, `statusSeatAdjustmentDR/PS` and the seat proxy status if the head unit offers
+them to apps. The G30 catalog also lists an alternate `ComfortFunction2.statusRequestMMIDisplay` and four front-seat
+adjustment/additional-function fields on `ComfortFunctionIuK`; the capture subscribes to those read-only fields too.
+The existing `SeatTargetAdjustment.getCurrentPosition` reply is summarized when the Seats tab reads it;
+its declared app interface has no subscribed lumbar event.
+
+Where a seat pneumatic module (`SPNM_VL`/`SPNM_VR`) is fitted, it can report the lumbar switch and state as shown in the
+[public G30/G31 identification table](https://www.bimmerguide.de/prg-identifikation-tabelle/). G30/G31 equipment
+can lack a diagnosable SPNM. Only if `22 F150` identifies the
+published address *and* index (`0x53/0F2140`, `0x59/0F2140` or `0x59/0F2150`) does the capture send the
+[documented read requests](https://github.com/emdzej/ediabasx-docs-sgbd/blob/main/docs/sgbd/SPNM_VL.md#L1640-L1664)
+`22 D7F3` (lumbar/massage switch) and `22 D7F5` (lumbar on/off and direction). The short raw reply bytes and decoded
+values go into the QR text. The reads are at least 1.2 seconds apart and may be slower when the diagnostic link is
+busy, so a short press can be missed. The pneumatic reads pause while this app moves a seat. If the SPNM identity is
+absent or different, the capture says so and sends no `D7Fx` requests. Its file is stored only in this app's data
+folder; VINs are masked and unrelated app logs are excluded.
+
+For a front electric seat module already found by its `D702` position response, the capture also reads the
+[documented `22 D70B` lumbar switch status](https://raw.githubusercontent.com/emdzej/ediabasx-docs-sgbd/main/docs/sgbd/FAS_G11.md)
+at `0x6D` or `0x6E`, at most once per seat every few seconds. It records the seven raw bytes and the first four
+switch states (up, down, front, back). A refusal or unchanged values do not prove the switch did nothing: the
+separate valve block may handle it locally.
+
+A seat can instead use a separate pump and lumbar valve block. In BMW's [seat component training document](https://www.motor-talk.de/forum/aktion/Attachment.html?attachmentId=795688#page=6),
+the lumbar switch is evaluated in the valve block and that adjustment is described as not diagnosable. The
+[G30 seat overview](https://www.bmw5g30.com/front_rear_seats-1929.html) also lists this pump and valve block.
+Consequently, no SPNM reply is a possible hardware configuration, not proof of a logging fault; `SeatFunction` and
+the electric seat module can remain silent *to this app* when that switch is pressed. The user's observation that
+pressing the lumbar cross opens the head unit's seat-settings display shows the head unit receives at least a menu or
+interaction hint; the source and routing of that hint still need a vehicle log. The capture records the `F150` results for
+candidate addresses `0x53` and `0x59` so a missing reply can be distinguished from an unrecognized module variant.
+
+The [published value tables](https://github.com/emdzej/ediabasx-docs-sgbd/blob/main/docs/sgbd/SPNM_VL.md#L1850-L1892)
+assign `D7F3` switch code `04` to **back** and `08` to **front**; the `D7F5` state table uses `04` for **front**
+and `08` for **back**. The QR text names the DID for each reply so those codes are not confused with write actions.
+
+These are **answers to the app's own read requests**, not a passive recording of BMW's bus traffic. A switch or
+directional state response shows what the module reported at that moment; it does not prove which command caused it,
+that a `2E` write is permitted, that a STOP command works, or that a position target exists. A direct switch on the
+SPNM may not appear in the head unit's `SeatFunction` events. The disabled lumbar wave remains hardware gated.
+
 ### M View
 
 <img src="docs/screens/combo_mview.png" alt="M View: the tyres, engine oil, coolant, gearbox oil, intake air, misfires per cylinder, fuel trims and timing" width="100%">
@@ -420,7 +473,7 @@ The code is in [`apps/cockpit_combo/`](apps/cockpit_combo). The ambient light's 
 | `main.js` | the tabs, the layouts, the side bars |
 | `draw.js` | the Driving tab |
 | `perf.js` | Performance |
-| `seats.js`, `seatmod.js`, `seatmove.js`, `seatprobe.js`, `lumbar_wave.js` | Seats (`seatmove.js`: memory and easy entry; `seatprobe.js`: BMW's seat interfaces, read only; `lumbar_wave.js`: hardware-gated lumbar wave) |
+| `seats.js`, `seatmod.js`, `seatmove.js`, `seatprobe.js`, `seat_capture.js`, `lumbar_wave.js` | Seats (`seatmove.js`: memory and easy entry; `seatprobe.js`: BMW's seat interfaces, read only; `seat_capture.js`: bounded SPNM read diagnostics and plain-text QR; `lumbar_wave.js`: hardware-gated lumbar wave) |
 | `rail.js` | the side bars in map style |
 | `mview.js` | M View |
 | `trips.js` | Trips: the trip book |
