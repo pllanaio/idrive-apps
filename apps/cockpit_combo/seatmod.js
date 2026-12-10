@@ -23,6 +23,7 @@ const AXES = ['SLV', 'SHV', 'LNV', 'SNV', 'KHV', 'STV', 'LBV', 'LKV'];
 const USUAL = [0x6D, 0x6E];
 const POS = 0xD702, MOTOR = 0xD708, SWITCH = 0xD712, INIT = 0xD704;
 const LO = 8192, HI = 57344, MOVED = 3, SETTLED_MS = 1200, TRIES = 4, RETRY_MS = 300, FAILED_AGAIN_MS = 5000;
+const FIND_USUAL_TIMEOUT_MS = 1500;
 const POLL_MS = 400, INIT_MS = 10000, FIND_AGAIN_MS = 60000, YIELD_MS = 600, YIELD_STEP = 50, LOG_MAX = 120;
 
 const A = (a) => '0x' + hex(a);
@@ -80,10 +81,10 @@ class SeatModules {
      * A seat module the link marked silent (5 reads in a row without an answer: the car asleep, or a busy stretch) is
      * woken first - nothing else wakes it (2.6.6 on a G26: "No unit answered with seat positions" from then on).
      */
-    async read(a, did) {
+    async read(a, did, timeoutMs) {
         if (this.link.silent && this.link.wake && this.link.silent(a)) this.link.wake(a);
         for (let i = 0; i < TRIES; i++) {
-            try { return (await this.link.read(a, did, 800)) || null; } catch (e) { if (i === TRIES - 1) throw e; }
+            try { return (await this.link.read(a, did, timeoutMs || 800)) || null; } catch (e) { if (i === TRIES - 1) throw e; }
             await new Promise((r) => setTimeout(r, RETRY_MS));
         }
         return null;
@@ -99,19 +100,37 @@ class SeatModules {
         // the units in lines of 12 (a log line is kept short)
         for (let i = 0; i < list.length; i += 12) this.log.info('units: ' + list.slice(i, i + 12).map((a) => A(a) + (units.get(a) ? ' ' + units.get(a) : '')).join(', '));
         const seats = [];
-        // the seat modules' usual addresses first (0x6D driver, 0x6E passenger on a G26): the others only when neither answers
+        // the front seat modules' usual addresses first (0x6D driver, 0x6E passenger): the others only when neither answers
         const first = list.filter((a) => USUAL.indexOf(a) >= 0), rest = list.filter((a) => USUAL.indexOf(a) < 0);
+        this.log.info('seat candidates F150: ' + USUAL.map((a) => A(a) + ' ' + (units.has(a) ? (units.get(a) || 'refused') : 'no reply')).join(', '));
         for (const a of first.concat(rest)) {
             if (seats.length && first.indexOf(a) < 0) break;
-            let u = null;
-            try { u = await this.read(a, POS); } catch (e) { this.log.info('seat modules: ' + A(a) + ' not read (' + (e && e.message || e) + ')'); }
+            const usual = USUAL.indexOf(a) >= 0;
+            let u = null, failed = false, retried = false;
+            try {
+                u = await this.read(a, POS, usual ? FIND_USUAL_TIMEOUT_MS : 800);
+                // Only an unanswered usual seat unit gets one more chance. A refusal is an answer.
+                if (usual && u === null) {
+                    retried = true;
+                    await new Promise((r) => setTimeout(r, RETRY_MS));
+                    u = await this.read(a, POS, FIND_USUAL_TIMEOUT_MS);
+                }
+            } catch (e) {
+                failed = true;
+                if (!usual) this.log.info('seat modules: ' + A(a) + ' not read (' + (e && e.message || e) + ')');
+            }
             const d = data(u, POS);
+            if (usual) {
+                const result = failed ? 'read error' : d ? 'positive ' + d.length + ' data bytes' :
+                    u && u[0] === 0x7F && u[1] === 0x22 && u.length >= 3 ? 'refused NRC 0x' + hex(u[2]) : u ? 'unexpected reply' : 'no reply';
+                this.log.info('seat candidate ' + A(a) + ' 22 D702: ' + result + (retried ? ' after one retry' : ''));
+            }
             if (d && d.length >= 16) seats.push({ addr: a, index: units.get(a) || '', pos: positions(d), motor: [], sw: [], init: null, at: this.now() });
         }
         this.seats = seats;
         this.state = seats.length ? 'found' : 'none';
         this.log.info('seat modules: ' + (seats.length ? seats.map((s) => A(s.addr) + (s.index ? ' (' + s.index + ')' : '') + ' ' + this.show(s.pos)).join('; ') : 'none answered 22 D702 (asked again in a minute)'));
-        if (!seats.length) this.why = 'No unit answered with seat positions (22 D702)';
+        if (!seats.length) this.why = 'No unit answered with seat positions (22 D702). Use Record 2 min, then Copy QR log.';
     }
 
     /** Search again from the start (the tab's Read again): the seat modules asked again, woken first. */

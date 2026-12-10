@@ -153,7 +153,7 @@ class Seats {
             }, { key: 'seat-capture', primary: this.capture.active });
             G.button(cv, t, 1330, 56, 222, 40, 'Copy QR log', () => this.showCaptureQr(), { key: 'seat-capture-qr' });
         }
-        cv.text(this.capture.active ? 'Touch only, release; then Up/Down/Left/Right ~8 s each.' : this.capture.status() + ' · SPNM only if identified.', 1552, 112, 15, t.dim, { align: 'right' });
+        cv.text(this.capture.active ? 'Press Up/Down/Left/Right ~8 s each; release between. Touch-only optional.' : this.capture.status() + ' · SPNM only if identified.', 1552, 112, 15, t.dim, { align: 'right' });
         const m = this.modules;
         this.holds = [];                 // the arrows drawn this frame, for touch()
         // (a seat module easy entry took at its usual address shows too, before the search)

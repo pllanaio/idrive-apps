@@ -39,6 +39,36 @@ const flush = () => new Promise((resolve) => setImmediate(resolve));
     assert(/F150 candidates 0x53=0F2150 0x59=no reply/.test(unmatched.exportText()) && /no D7Fx reads/.test(unmatched.exportText()));
 
     reads = [];
+    const noPositions = { state: 'none', why: 'No unit answered with seat positions (22 D702)', seats: [] };
+    const probe = new SeatCapture({
+        link: { available: true, discover: async () => new Map([[0x6D, '0F28A0']]), read: async (addr, did) => {
+            reads.push([addr, did]);
+            return addr === 0x6D ? [0x62, 0xD7, 0x02].concat(Array.from({ length: 16 }, (_, i) => i)) : [0x7F, 0x22, 0x31];
+        } }, modules: noPositions, now: () => ms,
+    });
+    probe.start(); await flush();
+    assert.deepStrictEqual(reads, [[0x6D, 0xD702], [0x6E, 0xD702]], 'failed seat discovery gets one read-only probe per usual address');
+    assert(/seat module discovery: none \(No unit answered with seat positions/.test(probe.exportText()));
+    assert(/F150 seat candidates 0x6D=0F28A0 0x6E=no reply total=1/.test(probe.exportText()));
+    assert(/0x6D 22 D702 -> positive 16 data bytes/.test(probe.exportText()));
+    assert(/0x6E 22 D702 -> refused NRC 0x31/.test(probe.exportText()));
+    assert.strictEqual(noPositions.seats.length, 0, 'capture does not adopt a seat or enable writes');
+    ms += 2000; probe.tick(); await flush();
+    assert.strictEqual(reads.length, 2, 'seat candidate probe is once per capture');
+
+    reads = [];
+    let moving = false;
+    const interrupted = new SeatCapture({
+        link: { available: true, discover: async () => new Map(), read: async (addr, did) => {
+            reads.push([addr, did]); moving = true; return null;
+        } }, modules: noPositions, movementBusy: () => moving, now: () => ms,
+    });
+    interrupted.start(); await flush();
+    assert.deepStrictEqual(reads, [[0x6D, 0xD702]], 'seat movement pauses candidate reads');
+    moving = false; ms += 2000; interrupted.tick(); await flush();
+    assert.deepStrictEqual(reads, [[0x6D, 0xD702], [0x6E, 0xD702]], 'remaining candidate is read after movement');
+
+    reads = [];
     const electric = new SeatCapture({
         link: { available: true, discover: async () => new Map(), read: async (addr, did) => {
             reads.push([addr, did]); return [0x62, 0xD7, 0x0B, 1, 0, 0, 0, 0, 0, 0];

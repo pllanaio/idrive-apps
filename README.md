@@ -103,6 +103,17 @@ This fork also shows a **lumbar wave** control with three intensity levels. It r
 lumbar actuator is supplied for the car; the electric seat-motor command is not a lumbar command. See the
 [hardware gate and adapter contract](docs/lumbar-wave.md).
 
+If Seats shows **“No unit answered with seat positions (22 D702)”**, its functional `22 F150` search received at least
+one diagnostic reply (a refusal also counts), but none of the units it scanned returned a positive `22 D702` reply
+with at least 16 data bytes, which it uses as eight electric-axis Hall counters. This does not establish whether the
+lumbar switch or pump is accessible. The [G30/G31 diagnostic table](https://www.bimmerguide.de/prg-identifikation-tabelle/)
+lists `0x6D` and `0x6E` as the usual front seat addresses; Seats now gives those two a longer first read and one
+retry after no reply. A refusal is not retried. The QR capture below records their `F150` identification and a
+separate read-only `D702` probe even if neither address appeared in the functional search. A positive reply length,
+refusal code, or timeout in that capture distinguishes several possible reasons for the message. An actual vehicle
+capture is needed before changing the seat-control path. Seats repeats a failed search after one minute, so a later
+successful read can clear an earlier message.
+
 **Seat and lumbar capture:** In Seats, select **Record 2 min** (or the same action in the iDrive side bar). Optionally
 touch the car's lumbar cross without pressing it as a comparison; on some cars this does nothing. Then press
 **up, down, left and right** for about eight seconds in each direction, releasing between directions, and select
@@ -131,6 +142,10 @@ values go into the QR text. The reads are at least 1.2 seconds apart and may be 
 busy, so a short press can be missed. The pneumatic reads pause while this app moves a seat. If the SPNM identity is
 absent or different, the capture says so and sends no `D7Fx` requests. Its file is stored only in this app's data
 folder; VINs are masked and unrelated app logs are excluded.
+When Seats reports no positions, the same capture also shows `F150 seat candidates` and one `22 D702` result for
+each usual front seat address, including a positive reply length or a refusal code. It does not enable movement
+from an unidentified unit. Please send every numbered QR page to compare these results with the head-unit seat
+interface and the observed button presses.
 
 For a front electric seat module already found by its `D702` position response, the capture also reads the
 [documented `22 D70B` lumbar switch status](https://raw.githubusercontent.com/emdzej/ediabasx-docs-sgbd/main/docs/sgbd/FAS_G11.md)

@@ -39,6 +39,7 @@ class SeatCapture {
         this.lines = []; this.last = {}; this.signalLast = {}; this.active = false; this.busy = false;
         this.started = 0; this.until = 0; this.next = 0; this.spmn = []; this.discovered = false;
         this.dropped = 0; this.sessionDate = ''; this.generation = 0; this.posAt = {}; this.lastSaved = null; this.probeAt = 0; this.seatReadAt = null; this.seatTurn = 0;
+        this.seatCandidateNext = 0;
         this.restore();
     }
     restore() {
@@ -74,6 +75,7 @@ class SeatCapture {
         this.generation++;
         this.active = true; this.started = this.now(); this.until = this.started + WINDOW_MS;
         this.lines = []; this.last = {}; this.signalLast = {}; this.posAt = {}; this.dropped = 0; this.spmn = []; this.discovered = false; this.next = 0; this.lastSaved = null; this.probeAt = 0; this.seatReadAt = null; this.seatTurn = 0;
+        this.seatCandidateNext = 0;
         this.sessionDate = 'SEAT CAPTURE UTC ' + new Date(this.started).toISOString();
         this.add('READ-ONLY seat capture started; 120 s maximum');
         this.add('Own UDS reads + selected SeatFunction changes; OEM commands are not sniffed');
@@ -115,7 +117,8 @@ class SeatCapture {
     /** Capture snapshots of the seat modules already polled by the Seats tab. */
     moduleSnapshots() {
         const m = this.modules;
-        this.changed('module-state', 'seat module discovery: ' + (m ? m.state : 'no diagnostic link'));
+        const why = m && /^No unit answered/.test(m.why || '') ? ' (' + m.why + ')' : '';
+        this.changed('module-state', 'seat module discovery: ' + (m ? m.state : 'no diagnostic link') + why);
         if (!m || !Array.isArray(m.seats)) return;
         m.seats.forEach((s) => {
             const a = '0x' + hex(s.addr);
@@ -156,6 +159,7 @@ class SeatCapture {
                 if (!units) throw new Error('F150 discovery returned no result');
                 this.discovered = true;
                 this.add('F150 candidates ' + [0x53, 0x59].map((addr) => '0x' + hex(addr) + '=' + (units.has(addr) ? (units.get(addr) || 'refused') : 'no reply')).join(' '));
+                this.add('F150 seat candidates ' + [0x6D, 0x6E].map((addr) => '0x' + hex(addr) + '=' + (units.has(addr) ? (units.get(addr) || 'refused') : 'no reply')).join(' ') + ' total=' + units.size);
                 this.spmn = Array.from(units || []).filter(([addr, index]) => SPNM[addr] && SPNM[addr].includes(String(index).toUpperCase())).map(([addr, index]) => ({ addr, index }));
                 this.add(this.spmn.length ? 'SPNM identified ' + this.spmn.map((x) => '0x' + hex(x.addr) + '/' + x.index).join(' ') : 'SPNM not identified by F150; no D7Fx reads');
             }
@@ -175,6 +179,25 @@ class SeatCapture {
                             : 'on=' + (d[0] === 0 ? 'no' : d[0] === 1 ? 'yes' : '0x' + hex(d[0])) + ' direction=' + code(d[1], LORDOSE_DIRECTION);
                         this.changed(a, a + ' -> ' + raw + ' (' + parsed + ')');
                     } else this.changed(a, a + ' -> ' + (u && u[0] === 0x7F ? 'refused NRC 0x' + hex(u[2]) : 'no valid reply'));
+                }
+            }
+            // When the Seats tab found no D702 seat positions, sample the usual front seat
+            // addresses once. A missing functional F150 reply does not rule out a physical read.
+            // This is diagnostic evidence only; it never adopts a module or enables seat writes.
+            if (this.seatCandidateNext < 2 && this.modules && this.modules.state === 'none') {
+                const addresses = [0x6D, 0x6E];
+                while (this.seatCandidateNext < addresses.length) {
+                    if (!this.active || generation !== this.generation || this.movementBusy()) break;
+                    const addr = addresses[this.seatCandidateNext];
+                    if (this.link.silent && this.link.wake && this.link.silent(addr)) this.link.wake(addr);
+                    let u, failed = false;
+                    try { u = await this.link.read(addr, 0xD702, 1500); } catch (e) { failed = true; }
+                    if (!this.active || generation !== this.generation) break;
+                    this.seatCandidateNext++;
+                    const d = response(u, 0xD702), a = '0x' + hex(addr) + ' 22 D702';
+                    if (d) this.add(a + ' -> positive ' + d.length + ' data bytes ' + d.slice(0, 16).map((v) => hex(v)).join(' '));
+                    else if (Array.isArray(u) && u.length >= 3 && u[0] === 0x7F && u[1] === 0x22) this.add(a + ' -> refused NRC 0x' + hex(u[2]));
+                    else this.add(a + ' -> ' + (failed ? 'read error' : u === undefined ? 'not sent' : u === null ? 'no reply' : 'unexpected reply'));
                 }
             }
             // FAS_G11/BFS_G11 D70B is a read of four lumbar switch directions. Poll only modules
