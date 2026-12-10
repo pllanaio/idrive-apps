@@ -21,6 +21,10 @@ try {
 const be = (n) => [n >> 8, n & 255];
 const positions = [33113, 32410, 32390, 32861, 32758, 32768, 32768, 32768, 0, 0, 0];
 const valid = [0x62, 0xD7, 0x02].concat(...positions.map(be));
+const valid16 = [0x62, 0xD7, 0x02].concat(...positions.slice(0, 8).map(be));
+const short = [0x62, 0xD7, 0x02].concat(...positions.slice(0, 6).map(be));
+const implausible = [0x62, 0xD7, 0x02].concat(...[33113, 32410, 32390, 32861, 65535, 65535, 65535, 65535].map(be));
+const nrc = [0x7F, 0x22, 0x31];
 
 async function find(units, answer) {
     const calls = [], logs = [];
@@ -39,32 +43,62 @@ async function find(units, answer) {
 }
 
 (async () => {
-    let r = await find(new Map([[0x10, '000F01'], [0x6D, '0F21F0']]), (addr, attempt) => {
-        assert.strictEqual(addr, 0x6D, 'unrelated ECU is skipped once a seat answers');
-        return attempt === 1 ? null : valid;
-    });
+    // The F150 scan saw another ECU but missed both usual seat addresses. A direct D702 read recovers 0x6D.
+    let r = await find(new Map([[0x10, '000F01']]), (addr, attempt) =>
+        addr === 0x6D ? attempt === 1 ? null : valid16 : nrc);
     assert.strictEqual(r.modules.state, 'found');
     assert.deepStrictEqual(r.modules.seats.map((s) => s.addr), [0x6D]);
     assert.deepStrictEqual(r.calls, [
         { addr: 0x6D, did: 0xD702, timeoutMs: 1500 },
         { addr: 0x6D, did: 0xD702, timeoutMs: 1500 },
-    ], 'a null answer from a discovered front seat gets one bounded retry');
-    assert(/seat candidate 0x6D 22 D702: positive 22 data bytes after one retry/.test(r.logs));
+        { addr: 0x6E, did: 0xD702, timeoutMs: 1500 },
+    ], 'missing usual addresses are probed once each, with one bounded retry only for null');
+    assert(/seat candidate 0x6D 22 D702: positive 16 data bytes after one retry \(direct, plausible\)/.test(r.logs));
+    assert(!r.calls.some((c) => c.addr === 0x10), 'unrelated ECU is skipped once a seat answers');
+    assert.strictEqual(r.modules.seats[0].index, '', 'the missing F150 identity is not invented');
 
-    r = await find(new Map([[0x10, '000F01'], [0x6D, '0F21F0']]), (addr) =>
-        addr === 0x6D ? [0x7F, 0x22, 0x31] : null);
+    r = await find(new Map([[0x10, '000F01']]), (addr) => addr === 0x10 ? nrc : null);
     assert.strictEqual(r.modules.state, 'none');
     assert.deepStrictEqual(r.calls, [
         { addr: 0x6D, did: 0xD702, timeoutMs: 1500 },
+        { addr: 0x6D, did: 0xD702, timeoutMs: 1500 },
+        { addr: 0x6E, did: 0xD702, timeoutMs: 1500 },
+        { addr: 0x6E, did: 0xD702, timeoutMs: 1500 },
         { addr: 0x10, did: 0xD702, timeoutMs: 800 },
-    ], 'NRC is not retried; other ECUs keep their original timeout and null handling');
-    assert(/seat candidate 0x6D 22 D702: refused NRC 0x31/.test(r.logs));
-    assert(/seat candidates F150: 0x6D 0F21F0, 0x6E no reply/.test(r.logs));
+    ], 'missing seats get bounded null retries; other ECUs keep the original timeout');
+    assert(/seat candidates F150: 0x6D no reply, 0x6E no reply/.test(r.logs));
     assert(/22 D702/.test(r.modules.why) && /Record 2 min.*Copy QR log/.test(r.modules.why));
 
-    r = await find(new Map([[0x6E, '0F21F0']]), () => [0x62, 0xD7, 0x02].concat(...positions.slice(0, 6).map(be)));
-    assert.strictEqual(r.modules.state, 'none', 'fewer than eight counters are not enough to identify a seat module');
-    assert.strictEqual(r.calls.length, 1, 'a positive but short response is not a timeout');
-    assert(/seat candidate 0x6E 22 D702: positive 12 data bytes/.test(r.logs));
+    r = await find(new Map([[0x10, '000F01']]), () => nrc);
+    assert.strictEqual(r.modules.state, 'none');
+    assert.deepStrictEqual(r.calls.map((c) => c.addr), [0x6D, 0x6E, 0x10], 'NRC does not trigger a retry');
+    assert(/seat candidate 0x6D 22 D702: refused NRC 0x31 \(direct\)/.test(r.logs));
+
+    r = await find(new Map([[0x6D, '0F21F0'], [0x6E, '0F21F0']]), () => valid);
+    assert.deepStrictEqual(r.modules.seats.map((s) => s.addr), [0x6D, 0x6E]);
+    assert.deepStrictEqual(r.calls.map((c) => c.addr), [0x6D, 0x6E], 'listed seat addresses are read once, not again as missing candidates');
+    assert.deepStrictEqual(r.modules.seats.map((s) => s.index), ['0F21F0', '0F21F0']);
+
+    for (const [reply, length, label] of [[short, 12, 'short'], [implausible, 16, 'implausible']]) {
+        r = await find(new Map([[0x10, '000F01']]), (addr) => addr === 0x6D ? reply : nrc);
+        assert.strictEqual(r.modules.state, 'none', label + ' direct payload must not identify a seat');
+        assert.deepStrictEqual(r.calls.map((c) => c.addr), [0x6D, 0x6E, 0x10], label + ' positive response is not retried');
+        assert(new RegExp('seat candidate 0x6D 22 D702: positive ' + length + ' data bytes \\(direct, implausible\\)').test(r.logs));
+    }
+    r = await find(new Map([[0x6D, '']]), (addr) => addr === 0x6D ? implausible : nrc);
+    assert.strictEqual(r.modules.state, 'none', 'an F150 refusal is not a verified seat identity');
+
+    // Easy entry's direct adoption has the same conservative guard as discovery without F150.
+    const calls = [];
+    const link = { available: true, read: async (addr, did) => { calls.push([addr, did]); return implausible; } };
+    const modules = new SeatModules({ link, log: { info() {}, warn() {} }, now: () => 1e6, values: { live: {} } });
+    assert.strictEqual(await modules.adopt(0x6D), null);
+    link.read = async (addr, did) => { calls.push([addr, did]); return valid16; };
+    assert.strictEqual((await modules.adopt(0x6D)).addr, 0x6D);
+    assert.strictEqual(calls.length, 2);
+
+    r = await find(new Map(), () => { throw new Error('an empty F150 scan must retain the existing early return'); });
+    assert.strictEqual(r.modules.state, 'none');
+    assert.strictEqual(r.calls.length, 0);
     process.stdout.write('seat module discovery: passed\n');
 })().catch((e) => { process.stderr.write((e && e.stack || e) + '\n'); process.exitCode = 1; });

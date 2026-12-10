@@ -103,16 +103,15 @@ This fork also shows a **lumbar wave** control with three intensity levels. It r
 lumbar actuator is supplied for the car; the electric seat-motor command is not a lumbar command. See the
 [hardware gate and adapter contract](docs/lumbar-wave.md).
 
-If Seats shows **“No unit answered with seat positions (22 D702)”**, its functional `22 F150` search received at least
-one diagnostic reply (a refusal also counts), but none of the units it scanned returned a positive `22 D702` reply
-with at least 16 data bytes, which it uses as eight electric-axis Hall counters. This does not establish whether the
-lumbar switch or pump is accessible. The [G30/G31 diagnostic table](https://www.bimmerguide.de/prg-identifikation-tabelle/)
-lists `0x6D` and `0x6E` as the usual front seat addresses; Seats now gives those two a longer first read and one
-retry after no reply. A refusal is not retried. The QR capture below records their `F150` identification and a
-separate read-only `D702` probe even if neither address appeared in the functional search. A positive reply length,
-refusal code, or timeout in that capture distinguishes several possible reasons for the message. An actual vehicle
-capture is needed before changing the seat-control path. Seats repeats a failed search after one minute, so a later
-successful read can clear an earlier message.
+If Seats shows **“No unit answered with seat positions (22 D702)”**, it received no positive `22 D702` reply with at
+least 16 data bytes, which it uses as eight electric-axis Hall counters. This does not establish whether the lumbar
+switch or pump is accessible. The [G30/G31 diagnostic table](https://www.bimmerguide.de/prg-identifikation-tabelle/)
+lists `0x6D` and `0x6E` as the usual front seat addresses. A G31 log showed that `22 F150` sometimes omitted both
+addresses even though a later scan found them. Seats now asks these two addresses directly with read-only `D702`
+even when the functional search omits them. It allows a longer read and one retry after no reply; a refusal is not
+retried. The QR capture below records their `F150` identification and a separate read-only `D702` result so a
+positive reply length, refusal code, or timeout can be compared with the search. Seats repeats a failed search after
+one minute, so a later successful read can clear an earlier message.
 
 **Seat and lumbar capture:** In Seats, select **Record 2 min** (or the same action in the iDrive side bar). Optionally
 touch the car's lumbar cross without pressing it as a comparison; on some cars this does nothing. Then press

@@ -9,8 +9,8 @@
  *   22 D704  INITIALISIERUNG_SITZ  first byte: 0 not initialised, 1 initialised, FF initialisation not OK
  * (2E D708 <motor> <STOP|PLUS|MINUS> <PWM %> drives a motor: sent only by seatmove.js, the seat memory.)
  *
- * Which units are seat modules: every unit is asked who it is (22 F1 50 to all), then 22 D702; the ones that answer
- * with the counters are seat modules (the address differs between cars). Each move is logged once it has settled ("seat 0x6D: SLV
+ * Which units are seat modules: all units are asked who they are (22 F1 50), and 0x6D/0x6E are checked directly when
+ * that scan misses them. The ones that answer 22 D702 with plausible counters are seat modules. Each move is logged once it has settled ("seat 0x6D: SLV
  * 23011>23480 (+469 in 1.6 s)") and each change of the motors running ("seat 0x6D motors: SLV+"), so a car's log shows which axis is which and how far it moves.
  *
  *   const m = new SeatModules({ link, log, now, values, yieldTo })
@@ -45,6 +45,8 @@ function limitsOf(d) {
 function positions(d) {
     return AXES.map((a, i) => { const v = u16(d, i * 2); return v !== null && v >= LO && v <= HI ? v : null; });
 }
+/** Without an F150 identity, a D702 reply must have eight counters and at least five plausible values. */
+const plausiblePositions = (d) => !!d && d.length >= AXES.length * 2 && positions(d).filter((v) => v !== null).length >= 5;
 
 class SeatModules {
     constructor(o) {
@@ -89,7 +91,7 @@ class SeatModules {
         }
         return null;
     }
-    /** Every unit asked who it is, then for its seat counters. */
+    /** Ask all units who they are, then check the usual seat addresses even if that scan missed them. */
     async find() {
         this.state = 'finding'; this.why = null;
         const units = await this.link.discover();
@@ -100,8 +102,9 @@ class SeatModules {
         // the units in lines of 12 (a log line is kept short)
         for (let i = 0; i < list.length; i += 12) this.log.info('units: ' + list.slice(i, i + 12).map((a) => A(a) + (units.get(a) ? ' ' + units.get(a) : '')).join(', '));
         const seats = [];
-        // the front seat modules' usual addresses first (0x6D driver, 0x6E passenger): the others only when neither answers
-        const first = list.filter((a) => USUAL.indexOf(a) >= 0), rest = list.filter((a) => USUAL.indexOf(a) < 0);
+        // A functional F150 scan can be incomplete: also ask the usual addresses physically for D702.
+        // Other F150 responders are searched only if neither usual address provides seat counters.
+        const first = USUAL, rest = list.filter((a) => USUAL.indexOf(a) < 0);
         this.log.info('seat candidates F150: ' + USUAL.map((a) => A(a) + ' ' + (units.has(a) ? (units.get(a) || 'refused') : 'no reply')).join(', '));
         for (const a of first.concat(rest)) {
             if (seats.length && first.indexOf(a) < 0) break;
@@ -120,12 +123,14 @@ class SeatModules {
                 if (!usual) this.log.info('seat modules: ' + A(a) + ' not read (' + (e && e.message || e) + ')');
             }
             const d = data(u, POS);
+            const identified = !!units.get(a), acceptable = d && (identified ? d.length >= 16 : plausiblePositions(d));
             if (usual) {
                 const result = failed ? 'read error' : d ? 'positive ' + d.length + ' data bytes' :
                     u && u[0] === 0x7F && u[1] === 0x22 && u.length >= 3 ? 'refused NRC 0x' + hex(u[2]) : u ? 'unexpected reply' : 'no reply';
-                this.log.info('seat candidate ' + A(a) + ' 22 D702: ' + result + (retried ? ' after one retry' : ''));
+                this.log.info('seat candidate ' + A(a) + ' 22 D702: ' + result + (retried ? ' after one retry' : '')
+                    + (!identified ? acceptable ? ' (direct, plausible)' : d ? ' (direct, implausible)' : ' (direct)' : ''));
             }
-            if (d && d.length >= 16) seats.push({ addr: a, index: units.get(a) || '', pos: positions(d), motor: [], sw: [], init: null, at: this.now() });
+            if (acceptable) seats.push({ addr: a, index: units.get(a) || '', pos: positions(d), motor: [], sw: [], init: null, at: this.now() });
         }
         this.seats = seats;
         this.state = seats.length ? 'found' : 'none';
@@ -170,7 +175,7 @@ class SeatModules {
         if (had) return had;
         if (!this.link || !this.link.available) return null;
         const d = data(await this.read(addr, POS).catch(() => null), POS);
-        if (!d || d.length < 16) return null;
+        if (!plausiblePositions(d)) return null;
         const s = { addr, index: '', pos: positions(d), motor: [], sw: [], init: null, at: this.now() };
         this.seats.push(s);
         this.log.info('seat modules: ' + A(addr) + ' answered at its usual address ' + this.show(s.pos));
