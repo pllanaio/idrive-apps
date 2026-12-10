@@ -24,9 +24,9 @@ For each seat and vehicle variant, establish all of the following **from the act
 4. An on-car test, parked with the seat empty, for both directions and all three travel limits. Confirm that STOP works
    on departure from the Seats tab, on a lost speed signal, and when the car begins moving.
 
-The app's current speed signal may report only when its value changes. The wave requires a report no older than three
-seconds, so a car that does not publish periodic speed updates will keep Start disabled. A verified integration therefore
-also needs a regularly refreshed speed source (or a tested readback); do not bypass the freshness check.
+The car may not notify an unchanged speed. Cockpit therefore re-reads `Vehicle2.statusCarSpeed2` every two seconds;
+the wave requires a valid speed report no older than three seconds. Confirm on the target car that this poll works
+reliably at a standstill and after driving. A failed poll keeps Start disabled; do not bypass the freshness check.
 
 Only then supply `lumbarActuator` to the `Seats` constructor. Its contract is in
 [`lumbar_wave.js`](../apps/cockpit_combo/lumbar_wave.js): `verified === true`, `supports(addr)`, `read(addr)` returning

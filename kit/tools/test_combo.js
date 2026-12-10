@@ -100,7 +100,9 @@ async function boot(dir, opts) {
     delete require.cache[MAIN];
     ['values', 'signals', 'batteries', 'reads', 'draw', 'demo', 'mview'].forEach((n) => { delete require.cache[path.join(APP, n + '.js')]; });
     require(MAIN);
-    const settings = settingsOf(Object.assign({ demo: 'on' }, opts.settings));
+    // Most legacy UI checks exercise Cockpit's Ambient tab explicitly. This fork leaves it off by default
+    // so the dedicated Ambient app can own the LEDs; enable it only in this test fixture.
+    const settings = settingsOf(Object.assign({ demo: 'on', tabAmbient: true }, opts.settings));
     const vis = opts.vis || { shown: true, handlers: [] };
     booted.push(vis);
     const clicks = {};
@@ -153,6 +155,16 @@ const checks = [
             'xdrive', 'battery48', 'weight', 'body', 'loss', 'ecuTorque', 'distance', 'rollout',
             'carKind', 'follow', 'welcome', 'sportPulse', 'decorWith', 'nightDim', 'keep', 'flashAlerts', 'turnGlow', 'turnModeColour', 'doorRed', 'doorCar', 'footwellDoor', 'footwellCar', 'hazardRed', 'drive', 'easyEntry', 'speedUnit', 'pressUnit', 'powerUnit', 'torqueUnit', 'tempUnit', 'theme', 'layout', 'barHide', 'frameRate', 'renderer', 'advanced', 'speedRate', 'demo'];
         assert.deepStrictEqual(SPEC.settings.map((s) => s.key), want);
+        assert.strictEqual(SPEC.settings.find((s) => s.key === 'tabAmbient').default, false,
+            'Cockpit must leave the LEDs to the dedicated Ambient app by default');
+    }],
+    ['3.3.2 lumbar wave: the stationary speed source is polled for its freshness gate', async () => {
+        const polls = [];
+        await boot(tmp('speed-poll'), { watch: (iface, inst, handlers, log, options) => {
+            if (iface === 'de.bmw.infotainment.vehicle.Vehicle2') polls.push(options && options.pollMs);
+            return Promise.resolve({ available: false });
+        } });
+        assert.deepStrictEqual(polls, [2000]);
     }],
     ['2. peak hold: kept for peakHold s, 0 = until Reset peaks', async () => {
         const { Values } = appModule('values');

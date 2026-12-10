@@ -116,8 +116,11 @@ mgu.run({
         }
 
         watches(values, engine, sc, log).forEach(([iface, h]) => {
-            // (the tyres also read every 10 s: BMW's own app only ever reads them, so a car may not notify them)
-            ctx.signals.watch(iface, '1', h, log, /\.TPMS$/.test(iface) ? { pollMs: 10000 } : undefined).then((s) => {
+            // A stationary car may not notify unchanged speed. Re-read it every 2 s so the lumbar
+            // wave's 3 s freshness gate can run and can detect a lost speed source.
+            // Tyre values are re-read every 10 s because BMW's own app may only read them.
+            const poll = /\.Vehicle2$/.test(iface) ? 2000 : /\.TPMS$/.test(iface) ? 10000 : null;
+            ctx.signals.watch(iface, '1', h, log, poll ? { pollMs: poll } : undefined).then((s) => {
                 values.subs.push(s);
                 log.info('signal ' + iface.split('.').pop() + (s.error ? ' error: ' + s.error : ' subscribed'));
             });
