@@ -57,6 +57,7 @@ class Values {
         }
         const L = this.live;
         L[k] = v;
+        if (k === 'speed') L.speedT = this.now();
         if (k === 'rpm') L.rpmT = this.now();
         if (k === 'lmvFront') L.lmvT = this.now();
         // (the Performance tab follows the car's values as they come: perf.js)

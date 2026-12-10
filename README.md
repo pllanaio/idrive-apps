@@ -9,13 +9,17 @@
   <img src="docs/screens/combo_driving.png" alt="Cockpit's Driving tab: engine speed, boost, speed and gear, power and torque, xDrive split with the tyres, the 48 V and 12 V batteries" width="100%">
 </p>
 
+This is **pllanaio's fork of [snorkmitzumi/idrive-apps](https://github.com/snorkmitzumi/idrive-apps)**. Cockpit's
+own code is under [PolyForm Noncommercial 1.0.0](apps/cockpit_combo/LICENSE); its [required notice](apps/cockpit_combo/NOTICE)
+and the upstream credits remain with the fork. The kit and certain adapted components keep their separate MIT terms.
+
 Cockpit (called **Combo** until 2.7.0) puts the apps used most into tabs of one app, so the head unit runs one process and one diagnostic link instead
 of several. It is this repository's only app: a fork of
 [cauliflowermossgrape/idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps), whose kit (renderer,
 runtime, build tools) it is built with. The source repo's own guide (how the head unit works, building, writing your own
 app) is in [KIT.md](KIT.md).
 
-**Version 3.3.1.** Developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
+**Version 3.3.2 (fork).** The upstream seat functions were developed and tested on a G26 M440i xDrive (B58 with the 48 V mild hybrid, ZF 8HP). Other cars
 with the MGU should work for the values they send. The seats are tested on a G26's front seats only.
 
 > **Cockpit moves the front seats with their own motors.** It does this only while the car stands still, and stops at
@@ -94,6 +98,10 @@ Cockpit also listens (reading only) to BMW's own seat interfaces on the head uni
 BMW's seat functions (`SeatFunction`: the memory buttons, the seat module's own recall) to apps, so Cockpit moves the
 motors itself. While a seat moves, the ambient light holds its writes: a door's red blink would otherwise crowd the seat
 off the diagnostic link.
+
+This fork also shows a **lumbar wave** control with three intensity levels. It remains unavailable until a tested
+lumbar actuator is supplied for the car; the electric seat-motor command is not a lumbar command. See the
+[hardware gate and adapter contract](docs/lumbar-wave.md).
 
 ### M View
 
@@ -260,10 +268,13 @@ You need:
   won't install Cockpit 3.1.0: install `mgu-render` first. With both installed, Cockpit draws through `mgu-render`,
   the one that can draw inside BMW's page, under its pop-ups.
 
-Then add this repository to the MGU Store and install **Cockpit**. When you add the repository, the Store asks what to
-follow:
+To use this fork's changed source, add [`pllanaio/idrive-apps`](https://github.com/pllanaio/idrive-apps) to the MGU
+Store. There is no ready or vehicle-tested fork release yet; the upstream release contains none of the new lumbar UI.
+Build this fork's `main` branch, or create a release from this source. When you add
+the repository, the Store asks what to follow:
 
-- **Releases:** the ready package from the newest [release](https://github.com/snorkmitzumi/idrive-apps/releases)
+- **Releases:** the ready package from the newest release of the repository you added (the
+  [upstream releases](https://github.com/snorkmitzumi/idrive-apps/releases) contain only upstream code)
   (`cockpit_combo@<version>.tgz`). It holds no BMW software; the head unit links it to the BMW SDK already on it. Choose this
   to get only released versions.
 - **Tags:** the head unit builds the newest release tag (`v2.7.0` ...) from source, with the SDK on the unit.
@@ -406,7 +417,7 @@ The code is in [`apps/cockpit_combo/`](apps/cockpit_combo). The ambient light's 
 | `main.js` | the tabs, the layouts, the side bars |
 | `draw.js` | the Driving tab |
 | `perf.js` | Performance |
-| `seats.js`, `seatmod.js`, `seatmove.js`, `seatprobe.js` | Seats (`seatmove.js`: memory and easy entry; `seatprobe.js`: BMW's seat interfaces, read only) |
+| `seats.js`, `seatmod.js`, `seatmove.js`, `seatprobe.js`, `lumbar_wave.js` | Seats (`seatmove.js`: memory and easy entry; `seatprobe.js`: BMW's seat interfaces, read only; `lumbar_wave.js`: hardware-gated lumbar wave) |
 | `rail.js` | the side bars in map style |
 | `mview.js` | M View |
 | `trips.js` | Trips: the trip book |

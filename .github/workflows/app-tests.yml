@@ -43,6 +43,7 @@ jobs:
       - run: node kit/tools/test_dids.js
       - run: node kit/tools/test_engine.js
       - run: node kit/tools/test_combo.js
+      - run: node kit/tools/test_lumbar_wave.js
       - run: node kit/tools/test_ambient_page.js
       - run: node kit/tools/test_diag_options.js
       - run: node kit/tools/test_diag_sleep_guard.js
@@ -70,6 +71,7 @@ jobs:
       - run: node --version
       - run: node kit/tools/test_ambient_rgb.js
       - run: node kit/tools/test_combo.js
+      - run: node kit/tools/test_lumbar_wave.js
       - run: node kit/tools/test_ambient_page.js
       - run: node kit/tools/test_ambient_modes.js
       - run: node kit/tools/test_diag_sleep_guard.js

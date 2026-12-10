@@ -97,6 +97,7 @@ class SeatMover {
         // the other writers on the diagnostic link held while a seat moves (main.js: the ambient light - a door opened
         // starts its red door blink, whose writes crowded the seat out: 2.6.5 on a G26, every easy entry "stopped answering")
         this.quietOthers = o.quietOthers || null;
+        this.otherMotion = o.otherMotion || (() => false);
         this.speeds = {};            // address -> each motor's speed as measured in this seat's moves (counts / s)
         this.gains = {};             // address -> each motor's pulse time per count, as the pulses moved it (1: as its speed says)
         this.atOnce = {};            // address -> motors the module took at once (when it turned one more away)
@@ -105,7 +106,7 @@ class SeatMover {
     most(addr) { const k = hex(addr), m = this.mem[k]; return this.atOnce[k] || (m && m.atOnce) || AT_ONCE; }
     /** The seat's saved positions gone (Clear): memory 1 and 2, easy entry, the position kept before it. */
     clear(addr) {
-        if (this.run) return false;
+        if (this.run || this.otherMotion()) return false;
         const k = hex(addr), m = this.mem[k] || {};
         // (what the seat module is like stays: one motor at a time, each motor's coast)
         this.mem[k] = {};
@@ -150,6 +151,7 @@ class SeatMover {
     /** Why a move can't start now (null: it can). */
     blocked(addr) {
         const L = this.values.live;
+        if (this.otherMotion()) return 'Another seat movement is running';
         if (!this.motor) return 'No diagnostic link';
         if (typeof L.speed !== 'number') return 'No speed from the car yet';
         if (L.speed > MAX_KMH) return 'Only while the car stands still';
@@ -166,7 +168,7 @@ class SeatMover {
     }
     /** The seat's position now into a slot (from a fresh read). */
     async save(addr, slot) {
-        if (SLOTS.indexOf(slot) < 0 || this.run) return false;
+        if (SLOTS.indexOf(slot) < 0 || this.run || this.otherMotion()) return false;
         let d = null;
         try { d = data(await this.modules.read(addr, POS), POS); } catch (e) { d = null; }
         if (!d || d.length < FITTED * 2) { this.last = { addr, slot, ok: false, why: 'Position not read' }; return false; }

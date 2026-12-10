@@ -17,6 +17,7 @@ const G = require('./kit/gauges');
 const { withAlpha, mix } = require('./kit/canvas');
 const { SeatModules, AXES: MOD_AXES, LO, HI } = require('./seatmod');
 const { SeatMover } = require('./seatmove');
+const { LumbarWave, LEVELS } = require('./lumbar_wave');
 
 const IFACE = 'de.bmw.body.seat.SeatTargetAdjustment', INSTANCE = '1';
 const DRIVER = 0, POLL_MS = 2000, CALL_MS = 3000;
@@ -61,7 +62,12 @@ class Seats {
         this.modules = o.link ? new SeatModules({ link: o.link, log: o.log, now: this.now, values: o.values, yieldTo: o.yieldTo }) : null;
         // memory 1-3 and easy entry: with the link's seat writer only (kit/readonly-diag.js seatMotors)
         this.settings = o.settings || null; this.values = o.values || { live: {} };
-        this.mover = this.modules && o.motor ? new SeatMover({ motor: o.motor, modules: this.modules, values: o.values, log: o.log, now: this.now, dataDir: o.dataDir, quietOthers: o.quietOthers }) : null;
+        this.mover = this.modules && o.motor ? new SeatMover({ motor: o.motor, modules: this.modules, values: o.values, log: o.log, now: this.now, dataDir: o.dataDir,
+            quietOthers: o.quietOthers, otherMotion: () => !!(this.wave && this.wave.run) }) : null;
+        // Unlike the electric seat motors, lumbar support is pneumatic on many cars. No diagnostic command is assumed.
+        this.wave = new LumbarWave({ actuator: o.lumbarActuator, values: this.values, log: o.log, now: this.now,
+            movementBusy: () => !!(this.mover && this.mover.run), quietOthers: o.quietOthers });
+        this.waveLevels = {};
         this.saving = null;          // { addr, until }: Save pressed, the next slot pressed takes the position
         this.holds = []; this.holding = null;
     }
@@ -131,7 +137,7 @@ class Seats {
 
     draw(cv, t) {
         G.panel(cv, t, 24, 44, 1552, 468, 'Seats');
-        cv.text(this.mover ? 'Only while the car stands still. The seat\'s own switches stop any move.' : 'Reading only: each seat motor\'s position from the seat modules.', 1556, 80, 16, t.dim, { align: 'right' });
+        cv.text(this.mover ? 'Only while the car stands still. The seat switches stop electric moves.' : 'Reading only: each seat motor\'s position from the seat modules.', 1556, 80, 16, t.dim, { align: 'right' });
         const m = this.modules;
         this.holds = [];                 // the arrows drawn this frame, for touch()
         // (a seat module easy entry took at its usual address shows too, before the search)
@@ -165,12 +171,15 @@ class Seats {
         cv.text(name, x, y + 14, 22, t.text, { font: 'bold' });
         const no = mv ? mv.blocked(a) : null, last = mv && mv.last && mv.last.addr === a ? mv.last : null;
         const saving = this.saving && this.saving.addr === a && this.now() < this.saving.until;
-        const note = seat.init !== null && seat.init !== 1 ? 'The seat is not initialised' : run && run.addr === a ? (run.slot === 'hold' ? 'Moving while you hold' : run.why)
+        const wave = this.wave.run;
+        const note = seat.init !== null && seat.init !== 1 ? 'The seat is not initialised' : wave && wave.addr === a ? 'Lumbar wave, level ' + (wave.level + 1)
+            : run && run.addr === a ? (run.slot === 'hold' ? 'Moving while you hold' : run.why)
             : run ? 'The other seat is moving' : saving ? 'Press 1, 2 or Easy entry to keep the seat\'s position there' : no || (last && last.why && last.why !== 'Let go' ? last.why
                 : mv && this.easyEntry() && !mv.slots(a).E ? 'Save, then Easy entry: the seat moves there when its door opens' : mv ? 'Hold an arrow to move the seat' : '');
-        cv.text(note, x, y + 40, 16, (run && run.addr === a) || saving || (last && !last.ok && !no && !run) || (seat.init !== null && seat.init !== 1) ? t.warn : t.dim);
+        cv.text(note, x, y + 40, 16, (wave && wave.addr === a) || (run && run.addr === a) || saving || (last && !last.ok && !no && !run) || (seat.init !== null && seat.init !== 1) ? t.warn : t.dim);
         const cx = x + 340, fy = y + 306;
         this.drawPicture(cv, t, seat, cx, fy);
+        this.drawLumbar(cv, t, seat, x, y);
         if (mv && cv.own) {
             const can = !no && !run && seat.init === 1;
             const held = run && run.addr === a && run.slot === 'hold' ? run : null;
@@ -188,6 +197,39 @@ class Seats {
             pair(0, 'Fore / aft', [cx - 200, fy - 18, 'left'], [cx - 144, fy - 18, 'right'], cx - 232, fy - 12, 'right');
             this.drawMemory(cv, t, seat, x + 30, y + 326, w - 30);
         }
+    }
+
+    /** Three conservative travel/tempo profiles. The start control is hidden until a tested actuator is attached. */
+    drawLumbar(cv, t, seat, x, y) {
+        const a = seat.addr, wave = this.wave, run = wave.run, active = run && run.addr === a;
+        cv.text('LUMBAR WAVE', x + 24, y + 80, 14, t.dim, { font: 'bold' });
+        if (!wave.available(a)) {
+            cv.text('Requires verified lumbar control', x + 24, y + 106, 14, t.dim);
+            return;
+        }
+        if (!cv.own) return;
+        const level = this.waveLevels[a] || 0;
+        G.button(cv, t, x + 24, y + 88, 106, 40, 'Level ' + (level + 1), () => { this.waveLevels[a] = (level + 1) % LEVELS.length; return null; },
+            { key: 'lumbar-level-' + a, busy: !!run });
+        G.button(cv, t, x + 140, y + 88, 102, 40, active ? 'Stop' : 'Start', () => {
+            if (active) wave.stop('Stopped by the user');
+            else this.startWave(a, level).catch((e) => this.log.warn('lumbar wave: ' + e));
+            return null;
+        }, { key: 'lumbar-start-' + a, primary: !!active, color: active ? t.crit : undefined, busy: !active && !!wave.blocked(a) });
+        cv.text(LEVELS[level].name + ' · 5 min maximum', x + 24, y + 148, 14, t.dim);
+    }
+
+    async startWave(addr, level) {
+        this.saving = null;
+        if (this.modules) this.modules.paused = true;
+        try { return await this.wave.start(addr, level); }
+        finally { if (this.modules) this.modules.paused = false; }
+    }
+
+    /** A wave and held arrows stop when the Seats tab is left. */
+    leave() {
+        this.wave.stop('The Seats tab was left');
+        if (this.mover) { this.mover.release(); this.mover.stop('The Seats tab was left'); }
     }
 
     /** A round arrow button; held (touch): the motor runs until the finger lifts. The controller's press: a short nudge. */
@@ -275,6 +317,7 @@ class Seats {
         }
         const no = mv.blocked(a) || (run ? 'busy' : null);
         const go = (slot) => () => {
+            if (this.wave.run) return null;
             if (this.saving && this.saving.addr === a && this.now() < this.saving.until) { this.saving = null; mv.save(a, slot).catch((e) => this.log.warn('seat save: ' + e)); return null; }
             mv.recall(a, slot).catch((e) => this.log.warn('seat recall: ' + e));
             return null;
@@ -287,10 +330,10 @@ class Seats {
         // after easy entry: back to where the seat was (also by itself once its door closed)
         if (mv.entered(a) && !saving) bx += G.button(cv, t, bx, y, 110, H, 'Back', () => { mv.back(a).catch((e) => this.log.warn('seat back: ' + e)); return null; }, { key: 'seat-' + a + '-back', busy: !!no }) + 10;
         bx += G.button(cv, t, bx, y, 110, H, saving ? 'Cancel' : 'Save', () => { this.saving = saving ? null : { addr: a, until: this.now() + 8000 }; return null; },
-            { key: 'seat-' + a + '-save', color: saving ? t.warn : undefined, busy: !!run }) + 10;
+            { key: 'seat-' + a + '-save', color: saving ? t.warn : undefined, busy: !!run || !!this.wave.run }) + 10;
         // Clear: this seat's saved positions gone (pressed twice: the first asks)
         const any = ['1', '2', 'E', 'R'].some((k) => slots[k]);
-        if (!saving) G.button(cv, t, bx, y, 100, H, 'Clear', () => { mv.clear(a); return null; }, { key: 'seat-' + a + '-clear', confirm: true, color: t.warn, busy: !any || !!run });
+        if (!saving) G.button(cv, t, bx, y, 100, H, 'Clear', () => { mv.clear(a); return null; }, { key: 'seat-' + a + '-clear', confirm: true, color: t.warn, busy: !any || !!run || !!this.wave.run });
     }
 
     /** Setting easyEntry (on unless switched off): a front door opened moves its seat to its easy entry position. */
@@ -331,6 +374,7 @@ class Seats {
 
     /** The Seats tab switched off: a move under way stops, and a door closed meanwhile moves nothing back. */
     off() {
+        this.wave.stop('The Seats tab was switched off');
         Object.keys(this.closing || {}).forEach((a) => { clearTimeout(this.closing[a]); this.closing[a] = null; });
         if (!this.mover) return;
         this.mover.release();

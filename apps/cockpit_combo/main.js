@@ -300,6 +300,7 @@ mgu.run({
             const was = tab;
             if (!enabled(id) || (id === AMBIENT && !amb)) id = DRIVING;
             tab = id;
+            if (was === SEATS && tab !== SEATS) seats.leave();
             if (tab === AMBIENT && !owned && page !== undefined) amb.select(page);
             if (was === AMBIENT && tab !== AMBIENT) amb.leave();
             if (tab === DRIVING && was !== DRIVING) reads.opened();          // back on Driving: a round at once
