@@ -67,7 +67,7 @@ async function find(units, answer) {
         { addr: 0x10, did: 0xD702, timeoutMs: 800 },
     ], 'missing seats get bounded null retries; other ECUs keep the original timeout');
     assert(/seat candidates F150: 0x6D no reply, 0x6E no reply/.test(r.logs));
-    assert(/22 D702/.test(r.modules.why) && /Record 2 min.*Copy QR log/.test(r.modules.why));
+    assert(/22 D702/.test(r.modules.why) && /Record 2 min.*Copy seat QR/.test(r.modules.why));
 
     r = await find(new Map([[0x10, '000F01']]), () => nrc);
     assert.strictEqual(r.modules.state, 'none');

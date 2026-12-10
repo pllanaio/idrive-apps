@@ -120,9 +120,10 @@ touch the car's lumbar cross without pressing it as a comparison; on some cars t
 [G30 seat control description](https://www.press.bmwgroup.com/canada/article/attachment/T0264877EN/378005#page=4)
 describes touch sensors that can open a seat menu before a movement button is pressed on equipped seats. The observed
 seat-setting prompt in this G31 appears on pressing the lumbar or side-bolster button. A menu event alone therefore
-does not identify the direction or prove a lumbar actuator command. **Copy QR log**
+does not identify the direction or prove a lumbar actuator command. **Copy seat QR**
 shows the last capture as numbered *plain text* QR codes. Scan each page with a phone's ordinary QR reader, copy its
-text, and send all pages in order. This differs from Settings > QR log, whose compressed codes need the decoder below.
+text, and send all pages in order. It is also available as **Settings > Seat capture QR**. This differs from
+**Settings > QR log**, whose compressed codes need the decoder below.
 The capture lasts at most two minutes, keeps up to 48 short event lines, and never starts on its own. It records
 selected `SeatFunction` field changes and the already polled seat module positions, motor states and switches.
 That includes `operationSeatMenuDR/PS`, `statusRequestMMIDisplay`, `statusSeatAdjustmentDR/PS` and the seat proxy status if the head unit offers

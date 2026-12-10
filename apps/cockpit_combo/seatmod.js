@@ -135,7 +135,7 @@ class SeatModules {
         this.seats = seats;
         this.state = seats.length ? 'found' : 'none';
         this.log.info('seat modules: ' + (seats.length ? seats.map((s) => A(s.addr) + (s.index ? ' (' + s.index + ')' : '') + ' ' + this.show(s.pos)).join('; ') : 'none answered 22 D702 (asked again in a minute)'));
-        if (!seats.length) this.why = 'No unit answered with seat positions (22 D702). Use Record 2 min, then Copy QR log.';
+        if (!seats.length) this.why = 'No unit answered with seat positions (22 D702). Use Record 2 min, then Copy seat QR.';
     }
 
     /** Search again from the start (the tab's Read again): the seat modules asked again, woken first. */

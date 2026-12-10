@@ -151,7 +151,7 @@ class Seats {
                 if (this.capture.active) this.capture.stop('manual'); else this.capture.start();
                 return null;
             }, { key: 'seat-capture', primary: this.capture.active });
-            G.button(cv, t, 1330, 56, 222, 40, 'Copy QR log', () => this.showCaptureQr(), { key: 'seat-capture-qr' });
+            G.button(cv, t, 1330, 56, 222, 40, 'Copy seat QR', () => this.showCaptureQr(), { key: 'seat-capture-qr' });
         }
         cv.text(this.capture.active ? 'Press Up/Down/Left/Right ~8 s each; release between. Touch-only optional.' : this.capture.status() + ' · SPNM only if identified.', 1552, 112, 15, t.dim, { align: 'right' });
         const m = this.modules;
@@ -177,9 +177,12 @@ class Seats {
         // (not with the seat modules found and memory under them: their notes take that line)
         if (!(this.mover && m && (m.state === 'found' || m.seats.length))) cv.text(iface, 44, 492, 16, t.dim);
     }
-    showCaptureQr() {
+    captureQrSheet() {
         this.capture.save(true);
-        return this.ui && this.ui.sheet ? this.ui.sheet(qrTextSheet({ title: 'Seat diagnostic', text: () => this.capture.exportText() })) : false;
+        return qrTextSheet({ title: 'Seat diagnostic', text: () => this.capture.exportText() });
+    }
+    showCaptureQr() {
+        return this.ui && this.ui.sheet ? this.ui.sheet(this.captureQrSheet()) : false;
     }
     /**
      * One seat: a side view of it (front to the left) whose parts follow the seat's positions on their learned travel,

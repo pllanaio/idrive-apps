@@ -154,6 +154,9 @@ mgu.run({
         const seats = new Seats({ signals: ctx.signals, ui, log, link, motor: seatMotors(link), values, settings, dataDir: ctx.dataDir, enabled: () => enabled(SEATS), yieldTo: () => !!(ambLights && ambLights._running && !ambLights.held),
             // while a seat moves the ambient light writes nothing (its red door blink took the link from the seat)
             quietOthers: (on) => (ambLights && ambLights.hold ? ambLights.hold('seats', on) : null) });
+        // Keep the seat capture separate from the generic app QR log, but make its export
+        // available where a driver looking for a QR log is likely to open Settings.
+        ui.settingsRow({ label: 'Seat capture QR', value: () => seats.capture.status(), open: () => seats.captureQrSheet() });
         // easy entry: only a front door opening takes its seat to its easy entry position (seats.js doors()); back by hand
         const DOOR_FIELDS = { statusDoorSwitchDRD: 'driver front', statusDoorSwitchPSD: 'passenger front' };
         // BMW's own seat functions, listened to (reading only): does the car let an app hear its memory buttons? (seatprobe.js)
