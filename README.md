@@ -270,6 +270,9 @@ You need:
 
 To use this fork's changed source, add [`pllanaio/idrive-apps`](https://github.com/pllanaio/idrive-apps) to the MGU
 Store. There is no ready or vehicle-tested fork release yet; the upstream release contains none of the new lumbar UI.
+This fork defaults Cockpit's **Ambient** tab to off so it can run alongside
+[`pllanaio/ambient-modes`](https://github.com/pllanaio/ambient-modes) without both apps writing to the same LEDs.
+If Cockpit was installed before, check **Settings → Tabs → Ambient** and switch it off; saved settings can override the new default.
 Build this fork's `main` branch, or create a release from this source. When you add
 the repository, the Store asks what to follow:
 
@@ -281,7 +284,7 @@ the repository, the Store asks what to follow:
 - **The `main` branch:** the head unit builds `main` from source (it reads [`mgu-repo.json`](mgu-repo.json)), so every
   merged change is its next version, before a release.
 
-Cockpit starts with the car (the ambient light needs it running) and shows up in *All apps*.
+Cockpit starts with the car (including for its seat and trip functions) and shows up in *All apps*.
 
 **Demo data** (Settings > Screen) is on while the car sends nothing, so the screens can be tried parked.
 

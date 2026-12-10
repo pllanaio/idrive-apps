@@ -191,7 +191,7 @@
       "group": "Tabs",
       "label": "Ambient: off, Cockpit gives the ambient light back and leaves it to the car or another ambient app",
       "type": "bool",
-      "default": true
+      "default": false
     },
     {
       "key": "engine",
